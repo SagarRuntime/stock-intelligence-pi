@@ -102,9 +102,7 @@ services:
     stop_grace_period: 45s                 # lets in-flight jobs finish / be released cleanly
     depends_on:
       migrate: {condition: service_completed_successfully}
-    deploy:
-      resources:
-        limits: {memory: 1g}
+    # memory limit removed: Pi 4 kernel may not support cgroup memory accounting
 
 networks:
   internal:

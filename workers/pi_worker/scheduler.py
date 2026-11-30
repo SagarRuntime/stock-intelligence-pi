@@ -38,6 +38,13 @@ def bootstrap(engine: Engine, cfg: AppConfig) -> None:
     sf = session_factory(engine)
     with sf() as s:
         jobs.enqueue(s, "instrument_sync", priority=1, dedupe_key="instrument_sync")
+        # Queue screener ingestion if files exist
+        import os
+        screener_dir = os.environ.get("SIP_SCREENER_DIR", "/data/market-data/screener")
+        if os.path.isdir(screener_dir) and any(
+            f.endswith((".xlsx", ".xls")) for f in os.listdir(screener_dir)
+        ):
+            jobs.enqueue(s, "screener_excel_sync", priority=50, dedupe_key="screener_excel_sync")
         s.commit()
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -218,7 +219,43 @@ def _build_phase2_handlers(engine, settings, cfg, calendar, provider):
                     updated += 1
         return {"sectors_updated": updated}
 
+    def screener_excel_sync(ctx: JobContext) -> dict:
+        """Ingest Screener.in Excel files from SIP_SCREENER_DIR."""
+        from pathlib import Path
+        screener_dir = Path(settings.screener_dir if hasattr(settings, "screener_dir") else
+                           os.environ.get("SIP_SCREENER_DIR", "/data/market-data/screener"))
+        if not screener_dir.exists():
+            return {"status": "screener_dir_not_found", "path": str(screener_dir)}
+        files = list(screener_dir.glob("*.xlsx")) + list(screener_dir.glob("*.xls"))
+        if not files:
+            return {"status": "no_files", "path": str(screener_dir)}
+        from backend.services.fundamentals import ingest_statements
+        from providers.screener_excel import ScreenerExcelProvider
+        provider = ScreenerExcelProvider(screener_dir)
+        processed = 0
+        for f in files:
+            sym = f.stem.upper()
+            with sf2() as s:
+                iid = s.execute(text("SELECT id FROM instruments WHERE symbol=:s AND exchange='NSE'"), {"s": sym}).scalar()
+                if not iid:
+                    iid = s.execute(text("SELECT id FROM instruments WHERE symbol=:s"), {"s": sym}).scalar()
+            if not iid:
+                log.debug("screener: no instrument found for %s", sym)
+                continue
+            try:
+                stmts = provider.fetch_fundamentals(sym)
+                if stmts:
+                    with sf2() as s:
+                        ingest_statements(s, iid, stmts, is_demo=False)
+                        s.commit()
+                    processed += 1
+            except Exception as exc:
+                log.warning("screener ingest failed for %s: %s", sym, exc)
+            ctx.check()
+        return {"processed": processed, "total_files": len(files)}
+
     return {
+        "screener_excel_sync": screener_excel_sync,
         "financial_result_sync": financial_result_sync,
         "shareholding_sync": shareholding_sync,
         "dividend_sync": dividend_sync,
