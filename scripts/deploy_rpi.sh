@@ -37,7 +37,7 @@ MARKER=".stockdata_marker"
 info "Updating system packages..."
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends \
-    git curl rsync python3 python3-pip smartmontools \
+    git curl rsync wget unzip python3 python3-pip smartmontools \
     ca-certificates gnupg lsb-release
 ok "System packages ready"
 
