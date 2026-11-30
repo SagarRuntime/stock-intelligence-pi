@@ -58,6 +58,17 @@ def build_scheduler(engine: Engine, cfg: AppConfig, calendar: MarketCalendar) ->
             jobs.enqueue(s, "notify_pending", priority=5, dedupe_key="notify_pending")
             s.commit()
 
+    def news_tick() -> None:
+        """Enqueue news fetch: every 30 min during market hours, every 2 hours otherwise."""
+        with sf() as s:
+            jobs.enqueue(s, "news_fetch", priority=50, dedupe_key="news_fetch")
+            s.commit()
+
+    def announcement_tick() -> None:
+        with sf() as s:
+            jobs.enqueue(s, "announcement_sync", priority=55, dedupe_key="announcement_sync")
+            s.commit()
+
     def nightly() -> None:
         with sf() as s:
             jobs.enqueue(s, "data_quality_scan", priority=900, dedupe_key="dq_scan")
@@ -71,4 +82,6 @@ def build_scheduler(engine: Engine, cfg: AppConfig, calendar: MarketCalendar) ->
     sch.add_job(eod_tick, "cron", day_of_week="mon-fri", hour=hh, minute=mm, id="eod", max_instances=1, coalesce=True)
     sch.add_job(notify_tick, "interval", minutes=1, id="notify", max_instances=1, coalesce=True)
     sch.add_job(nightly, "cron", hour=qh, minute=qm, id="nightly", max_instances=1, coalesce=True)
+    sch.add_job(news_tick, "interval", minutes=30, id="news_fetch", max_instances=1, coalesce=True)
+    sch.add_job(announcement_tick, "interval", minutes=60, id="announcement_sync", max_instances=1, coalesce=True)
     return sch

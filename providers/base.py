@@ -15,7 +15,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -98,6 +98,38 @@ class FetchResult:
     raw_rows: int = 0
 
 
+# ------------------------------------------------------------------------------ news / announcement records
+@dataclass
+class NewsItem:
+    """A single news article or headline. sentiment is keyword-based only (not LLM)."""
+
+    id: str                    # deterministic hash of url
+    symbol: str
+    headline: str
+    summary: str
+    url: str
+    source: str
+    published_at: datetime     # UTC
+    sentiment: str             # positive | negative | neutral  (keyword-based)
+    category: str              # results | order_win | expansion | management | regulatory | other
+    retrieved_at: datetime
+    is_demo: bool = False
+
+
+@dataclass
+class AnnouncementRecord:
+    """A corporate announcement from NSE or BSE."""
+
+    symbol: str
+    exchange: str
+    subject: str
+    attachment_url: str
+    date: datetime             # UTC
+    category: str              # results | order_win | expansion | management | regulatory | other
+    scrip_code: str = ""
+    retrieved_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
 def checksum_of(payload: Any) -> str:
     data = payload if isinstance(payload, bytes) else json.dumps(payload, sort_keys=True, default=str).encode()
     return hashlib.sha256(data).hexdigest()
@@ -139,7 +171,7 @@ def backoff_delay(attempt: int, base: float = 1.0, cap: float = 60.0, jitter: bo
 AuditHook = Callable[[dict[str, Any]], None]
 
 
-# ------------------------------------------------------------------------------ interface
+# ------------------------------------------------------------------------------ interfaces
 class MarketDataProvider(ABC):
     name: str = "base"
     is_demo: bool = False
@@ -155,6 +187,36 @@ class MarketDataProvider(ABC):
 
     def health(self) -> dict[str, Any]:
         return {"provider": self.name, "demo": self.is_demo}
+
+
+class FundamentalsProvider(ABC):
+    """Provider that supplies fundamental financial data (P&L, balance sheet, etc.)."""
+
+    name: str = "base_fundamentals"
+
+    @abstractmethod
+    def list_instruments(self) -> list[InstrumentRecord]: ...
+
+    @abstractmethod
+    def fetch_fundamentals(self, symbol: str) -> list[dict[str, Any]]: ...
+
+
+class NewsProvider(ABC):
+    """Provider that supplies news articles for instruments."""
+
+    name: str = "base_news"
+
+    @abstractmethod
+    def fetch_news(self, symbol: str, days: int = 7) -> list[NewsItem]: ...
+
+
+class CorporateEventProvider(ABC):
+    """Provider that supplies corporate announcements from exchanges."""
+
+    name: str = "base_corporate_events"
+
+    @abstractmethod
+    def fetch_announcements(self, symbol: str, days: int = 30) -> list[AnnouncementRecord]: ...
 
 
 class HttpProvider(MarketDataProvider, ABC):

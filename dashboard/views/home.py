@@ -59,3 +59,32 @@ jb = stt["jobs"]
 cols = st.columns(5)
 for col, k in zip(cols, ["pending", "running", "completed", "retry", "dead-letter"], strict=True):
     col.metric(k, jb.get(k, 0))
+
+# ── Phase 5: Recent news ──────────────────────────────────────────────────────
+st.subheader("Recent news (watchlist)")
+_SENTIMENT_BADGE = {"positive": "🟢", "negative": "🔴", "neutral": "⚪"}
+_CATEGORY_COLOR = {"order_win": "🟠", "expansion": "🟠", "results": "🔵",
+                   "management": "🟣", "regulatory": "🟡", "other": "⚫"}
+
+recent_news = safe(
+    client().get, "/api/news/recent", limit=10, watchlist_only=True,
+    default={"items": []},
+)
+news_items = recent_news.get("items", []) if isinstance(recent_news, dict) else []
+if not news_items:
+    st.caption("No recent news. News is fetched every 30 minutes during market hours.")
+else:
+    for item in news_items:
+        badge = _SENTIMENT_BADGE.get(item.get("sentiment", "neutral"), "⚪")
+        cat = item.get("category", "other")
+        cat_icon = _CATEGORY_COLOR.get(cat, "⚫")
+        sym = item.get("symbol", "")
+        headline = item.get("headline", "")
+        url = item.get("url", "#")
+        pub = item.get("published_at", "")[:16].replace("T", " ")
+        src = item.get("source", "")
+        st.markdown(
+            f"{badge} {cat_icon} **{sym}** — [{headline}]({url})  \n"
+            f"<small>{src} · {pub}</small>",
+            unsafe_allow_html=True,
+        )

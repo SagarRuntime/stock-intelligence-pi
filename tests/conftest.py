@@ -76,7 +76,8 @@ def engine(migrated_engine):
             "ingestion_progress, data_quality_issues, watchlist, index_constituents, instrument_aliases, "
             "corporate_actions, instruments, companies, jobs, worker_heartbeats, provider_state, "
             "provider_request_log, system_settings, audit_log, health_checks, backup_records, api_tokens, "
-            "users, extracted_facts, customer_suppliers, documents, sector_intelligence "
+            "users, extracted_facts, customer_suppliers, documents, sector_intelligence, "
+            "news_items, corporate_announcements "
             "RESTART IDENTITY CASCADE"))
     return migrated_engine
 

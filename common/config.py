@@ -55,13 +55,31 @@ class Settings(BaseSettings):
     cors_origins: str = ""  # comma separated; empty = same-origin only
 
     # --- providers ------------------------------------------------------------------------
-    provider: str = "demo"  # demo | kite | csv_eod
+    provider: str = "demo"  # demo | kite | csv_eod | upstox | angel_one | nse_bhavcopy
     kite_api_key: SecretStr = SecretStr("")
     kite_access_token: SecretStr = SecretStr("")
     csv_eod_dir: Path | None = None
     provider_requests_per_second: float = 3.0
     provider_timeout_seconds: float = 20.0
     provider_max_retries: int = 4
+
+    # Upstox
+    upstox_api_key: SecretStr = SecretStr("")
+    upstox_access_token: SecretStr = SecretStr("")
+
+    # Angel One SmartAPI
+    angel_api_key: SecretStr = SecretStr("")
+    angel_client_id: str = ""
+    angel_password: SecretStr = SecretStr("")
+    angel_totp_secret: SecretStr = SecretStr("")
+
+    # Screener.in CSV exports
+    screener_dir: Path | None = None
+
+    # --- news feeds -----------------------------------------------------------------------
+    news_enabled: bool = True
+    news_sources: str = "nse_announcements,bse_announcements,et_markets,moneycontrol"
+    news_lookback_days: int = 7
 
     # --- notifications --------------------------------------------------------------------
     telegram_bot_token: SecretStr = SecretStr("")
@@ -81,8 +99,9 @@ class Settings(BaseSettings):
     @classmethod
     def _provider_known(cls, v: str) -> str:
         v = v.lower().strip()
-        if v not in {"demo", "kite", "csv_eod"}:
-            raise ValueError("SIP_PROVIDER must be one of: demo, kite, csv_eod")
+        known = {"demo", "kite", "csv_eod", "upstox", "angel_one", "nse_bhavcopy"}
+        if v not in known:
+            raise ValueError(f"SIP_PROVIDER must be one of: {', '.join(sorted(known))}")
         return v
 
     @model_validator(mode="after")
@@ -93,6 +112,14 @@ class Settings(BaseSettings):
         ):
             object.__setattr__(self, "provider", "demo")
         if self.provider == "csv_eod" and not self.csv_eod_dir:
+            object.__setattr__(self, "provider", "demo")
+        if self.provider == "upstox" and not (
+            self.upstox_api_key.get_secret_value() and self.upstox_access_token.get_secret_value()
+        ):
+            object.__setattr__(self, "provider", "demo")
+        if self.provider == "angel_one" and not (
+            self.angel_api_key.get_secret_value() and self.angel_client_id
+        ):
             object.__setattr__(self, "provider", "demo")
         return self
 

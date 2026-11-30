@@ -128,7 +128,8 @@ def build_handlers(engine: Engine, settings: Settings, cfg: AppConfig, calendar:
 
     phase2 = _build_phase2_handlers(engine, settings, cfg, calendar, provider)
     phase34 = _build_phase34_handlers(engine, settings, cfg, calendar, provider)
-    return {**phase2, **phase34, **{
+    phase5 = _build_news_handlers(engine, settings, cfg)
+    return {**phase2, **phase34, **phase5, **{
         "instrument_sync": instrument_sync,
         "historical_price_download": historical_price_download,
         "support_calculation": support_calculation,
@@ -292,4 +293,72 @@ def _build_phase34_handlers(engine, settings, cfg, calendar, provider):
         "demo_intelligence_sync": demo_intelligence_sync,
         "trigger_performance_update": trigger_performance_update,
         "backtest": backtest,
+    }
+
+
+# ── Phase 5 news handlers ─────────────────────────────────────────────────────
+def _build_news_handlers(engine, settings, cfg):
+    """Returns Phase 5 news/announcement handler dict."""
+    from backend.services.news import ingest_announcements, ingest_news
+
+    sf5 = session_factory(engine)
+
+    def news_fetch(ctx: JobContext) -> dict:
+        """Fetch RSS news for all watchlist instruments."""
+        if not settings.news_enabled:
+            return {"skipped": True, "reason": "news_enabled=false"}
+        try:
+            from providers.news_feeds import NewsFeedsProvider
+        except ImportError as exc:
+            log.warning("news_fetch: import error: %s", exc)
+            return {"error": str(exc)}
+
+        sources = [s.strip() for s in settings.news_sources.split(",") if s.strip()]
+        provider = NewsFeedsProvider(sources=sources)
+
+        with sf5() as s:
+            rows = s.execute(
+                text("SELECT id, symbol FROM instruments WHERE priority = 1 AND listing_status='LISTED'")
+            ).all()
+
+        total = 0
+        for iid, symbol in rows:
+            ctx.check()
+            try:
+                items = provider.fetch_news(symbol, days=settings.news_lookback_days)
+                with sf5() as s:
+                    n = ingest_news(s, iid, items, is_demo=False)
+                    s.commit()
+                total += n
+            except Exception as exc:
+                log.warning("news_fetch: failed for %s: %s", symbol, exc)
+        return {"instruments": len(rows), "stored": total}
+
+    def announcement_sync(ctx: JobContext) -> dict:
+        """Fetch NSE/BSE corporate announcements for all instruments."""
+        if not settings.news_enabled:
+            return {"skipped": True, "reason": "news_enabled=false"}
+        try:
+            from providers.news_feeds import NewsFeedsProvider
+        except ImportError as exc:
+            log.warning("announcement_sync: import error: %s", exc)
+            return {"error": str(exc)}
+
+        sources = [s.strip() for s in settings.news_sources.split(",") if s.strip()]
+        provider = NewsFeedsProvider(sources=sources)
+
+        try:
+            announcements = provider.fetch_all_announcements(days=1)
+        except Exception as exc:
+            log.warning("announcement_sync: fetch failed: %s", exc)
+            return {"error": str(exc)}
+
+        with sf5() as s:
+            n = ingest_announcements(s, announcements)
+            s.commit()
+        return {"stored": n, "fetched": len(announcements)}
+
+    return {
+        "news_fetch": news_fetch,
+        "announcement_sync": announcement_sync,
     }

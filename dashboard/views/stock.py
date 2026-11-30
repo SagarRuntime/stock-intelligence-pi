@@ -52,9 +52,10 @@ else:
     st.info("No price data ingested yet.")
 
 # ── tabs ─────────────────────────────────────────────────────────────────────
-t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs([
+t1, t2, t3, t4, t5, t6, t7, t8, t9 = st.tabs([
     "Zones & Indicators", "Financials", "Ratios", "Ownership", "Dividends",
     "Corporate Actions", "Trigger history", "Company Intelligence",
+    "News & Announcements",
 ])
 
 with t1:
@@ -219,4 +220,75 @@ with t8:
         show_cols = [c for c in ["entity_name", "relationship", "named_explicitly",
                                   "category_description", "confidence"] if c in csdf.columns]
         st.dataframe(csdf[show_cols], hide_index=True, use_container_width=True)
+
+with t9:
+    st.subheader("News & Announcements")
+
+    _SENTIMENT_BADGE = {"positive": "🟢", "negative": "🔴", "neutral": "⚪"}
+    _CATEGORY_COLOR = {"order_win": "🟠", "expansion": "🟠", "results": "🔵",
+                       "management": "🟣", "regulatory": "🟡", "other": "⚫"}
+
+    sub1, sub2, sub3 = st.tabs(["Latest News", "Order Wins & Expansions", "Corporate Announcements"])
+
+    with sub1:
+        _news_raw = safe(client().get, f"/api/instruments/{iid}/news", limit=20, default={"items": []})
+        news = _news_raw.get("items", []) if isinstance(_news_raw, dict) else (_news_raw or [])
+        if not news:
+            st.info("No news available. News is fetched every 30 minutes during market hours.")
+        for item in news:
+            badge = _SENTIMENT_BADGE.get(item.get("sentiment", "neutral"), "⚪")
+            cat = item.get("category", "other")
+            cat_icon = _CATEGORY_COLOR.get(cat, "⚫")
+            pub = item.get("published_at", "")[:16].replace("T", " ")
+            src = item.get("source", "")
+            url = item.get("url", "#")
+            headline = item.get("headline", "")
+            summary = item.get("summary", "")
+            st.markdown(
+                f"{badge} {cat_icon} **[{headline}]({url})**  \n"
+                f"<small>{src} · {pub} · {cat}</small>",
+                unsafe_allow_html=True,
+            )
+            if summary:
+                st.caption(summary[:200])
+            st.divider()
+
+    with sub2:
+        _orders_raw = safe(client().get, f"/api/instruments/{iid}/orders", limit=20, default={"items": []})
+        orders = _orders_raw.get("items", []) if isinstance(_orders_raw, dict) else (_orders_raw or [])
+        if not orders:
+            st.info("No order wins or expansion news found.")
+        for item in orders:
+            badge = _SENTIMENT_BADGE.get(item.get("sentiment", "neutral"), "⚪")
+            pub = item.get("published_at", "")[:16].replace("T", " ")
+            src = item.get("source", "")
+            url = item.get("url", "#")
+            headline = item.get("headline", "")
+            cat = item.get("category", "")
+            st.markdown(
+                f"🟠 {badge} **[{headline}]({url})**  \n"
+                f"<small>{src} · {pub} · **{cat}**</small>",
+                unsafe_allow_html=True,
+            )
+            st.divider()
+
+    with sub3:
+        _ann_raw = safe(client().get, f"/api/instruments/{iid}/announcements", limit=20, default={"items": []})
+        ann = _ann_raw.get("items", []) if isinstance(_ann_raw, dict) else (_ann_raw or [])
+        if not ann:
+            st.info("No corporate announcements found.")
+        for item in ann:
+            exch = item.get("exchange", "")
+            subject = item.get("subject", "")
+            cat = item.get("category", "other")
+            cat_icon = _CATEGORY_COLOR.get(cat, "⚫")
+            announced = item.get("announced_at", "")[:16].replace("T", " ")
+            attach = item.get("attachment_url", "")
+            attach_link = f" · [📎 Attachment]({attach})" if attach else ""
+            st.markdown(
+                f"{cat_icon} **{subject}**  \n"
+                f"<small>{exch} · {announced}{attach_link}</small>",
+                unsafe_allow_html=True,
+            )
+            st.divider()
         st.caption("named_explicitly=False: only a category is known; no name was invented.")
