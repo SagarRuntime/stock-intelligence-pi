@@ -144,7 +144,7 @@ def dispatch_pending(s: Session, notifiers: list[Notifier], dashboard_url: str, 
     sent = failed = 0
     for r in rows:
         if not notifiers:
-            s.execute(text("UPDATE alert_events SET notification_status='NOT_CONFIGURED' WHERE id=:i"), {"i": r["id"]})
+            s.execute(text("UPDATE alert_events SET notification_status='NO_NOTIFIER' WHERE id=:i"), {"i": r["id"]})
             continue
         msg = format_alert(dict(r), r["symbol"], dashboard_url)
         errs = []

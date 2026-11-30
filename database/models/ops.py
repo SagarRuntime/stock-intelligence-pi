@@ -130,7 +130,7 @@ class AlertEvent(Base):
     config_hash: Mapped[str] = mapped_column(String(16))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     dedupe_key: Mapped[str] = mapped_column(String(200))
-    notification_status: Mapped[str] = mapped_column(String(12), default="PENDING", server_default="PENDING")
+    notification_status: Mapped[str] = mapped_column(String(20), default="PENDING", server_default="PENDING")
     notification_detail: Mapped[str | None] = mapped_column(Text)
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
