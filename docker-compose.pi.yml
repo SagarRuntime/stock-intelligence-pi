@@ -72,7 +72,7 @@ services:
     <<: *app
     command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
     ports:
-      - "${SIP_BIND_ADDR:-127.0.0.1}:${SIP_API_PORT:-8000}:8000"
+      - "${SIP_BIND_ADDR:-0.0.0.0}:${SIP_API_PORT:-8000}:8000"
     depends_on:
       migrate: {condition: service_completed_successfully}
     healthcheck:
@@ -87,7 +87,7 @@ services:
     command: ["streamlit", "run", "dashboard/app.py", "--server.port=8501", "--server.address=0.0.0.0",
               "--server.headless=true", "--browser.gatherUsageStats=false", "--server.enableXsrfProtection=true"]
     ports:
-      - "${SIP_BIND_ADDR:-127.0.0.1}:${SIP_DASHBOARD_PORT:-8501}:8501"
+      - "${SIP_BIND_ADDR:-0.0.0.0}:${SIP_DASHBOARD_PORT:-8501}:8501"
     depends_on:
       backend: {condition: service_healthy}
     healthcheck:

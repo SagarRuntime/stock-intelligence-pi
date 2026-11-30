@@ -167,7 +167,7 @@ data, ip, ram = sys.argv[1], sys.argv[2], sys.argv[3]
 p = ".env"; out = []
 subs = {
     "SIP_HOST_DATA_ROOT": data,
-    "SIP_BIND_ADDR": ip,
+    "SIP_BIND_ADDR": "0.0.0.0",  # bind all interfaces so IP changes dont break startup
     "SIP_DASHBOARD_URL": f"http://{ip}:8501",
     "SIP_PI_RAM_PROFILE": ram,
     "SIP_PROVIDER": "demo",

@@ -65,7 +65,7 @@ data, bind = sys.argv[1], sys.argv[2]
 p = ".env"; out = []
 subs = {
     "SIP_HOST_DATA_ROOT": data,
-    "SIP_BIND_ADDR": bind,
+    "SIP_BIND_ADDR": "0.0.0.0",  # bind all interfaces
     "SIP_PI_RAM_PROFILE": "8gb",
     "SIP_PROVIDER": "demo",
     "SIP_REQUIRE_STORAGE_MARKER": "false",
