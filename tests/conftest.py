@@ -76,7 +76,8 @@ def engine(migrated_engine):
             "ingestion_progress, data_quality_issues, watchlist, index_constituents, instrument_aliases, "
             "corporate_actions, instruments, companies, jobs, worker_heartbeats, provider_state, "
             "provider_request_log, system_settings, audit_log, health_checks, backup_records, api_tokens, "
-            "users RESTART IDENTITY CASCADE"))
+            "users, extracted_facts, customer_suppliers, documents, sector_intelligence "
+            "RESTART IDENTITY CASCADE"))
     return migrated_engine
 
 
@@ -114,3 +115,42 @@ def scratch_url(pg_url: str) -> Iterator[str]:
     with admin.connect() as c:
         c.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
     admin.dispose()
+
+
+SECRET = "x" * 40
+
+
+@pytest.fixture()
+def client(engine, monkeypatch, calendar):
+    """Shared FastAPI TestClient with admin user pre-created."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import text
+    from sqlalchemy.orm import sessionmaker
+
+    from backend import deps
+    from backend.main import create_app
+    from common.config import Settings, get_settings
+    from common.security import hash_password
+
+    monkeypatch.setenv("SIP_ENV", "test")
+    st = Settings(
+        env="test", api_secret=SECRET, provider="demo",
+        login_max_failures=3, session_timeout_minutes=30,
+        database_url=str(engine.url.render_as_string(hide_password=False)),
+    )
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: st
+    import backend.main as bm
+
+    monkeypatch.setattr(deps, "make_engine", lambda *a, **k: engine)
+    monkeypatch.setattr(bm, "make_engine", lambda *a, **k: engine)
+    S = sessionmaker(bind=engine, expire_on_commit=False)
+    with S() as s:
+        s.execute(
+            text("INSERT INTO users (username, password_hash, role) "
+                 "VALUES ('admin',:h,'admin'),('viewer',:h,'viewer')"),
+            {"h": hash_password("correct-horse-battery")},
+        )
+        s.commit()
+    with TestClient(app) as c:
+        yield c

@@ -52,9 +52,9 @@ else:
     st.info("No price data ingested yet.")
 
 # ── tabs ─────────────────────────────────────────────────────────────────────
-t1, t2, t3, t4, t5, t6, t7 = st.tabs([
+t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs([
     "Zones & Indicators", "Financials", "Ratios", "Ownership", "Dividends",
-    "Corporate Actions", "Trigger history",
+    "Corporate Actions", "Trigger history", "Company Intelligence",
 ])
 
 with t1:
@@ -178,3 +178,45 @@ with t7:
                 "strength", "when", "notification_status"]],
             hide_index=True, use_container_width=True,
         )
+
+with t8:
+    st.subheader("Company Intelligence")
+
+    # Documents
+    docs = safe(client().get, f"/api/documents/{iid}", default={"items": []})
+    doc_list = docs.get("items", []) if isinstance(docs, dict) else []
+    if doc_list:
+        import pandas as pd
+        st.markdown("**Documents**")
+        ddf = pd.DataFrame(doc_list)
+        show_cols = [c for c in ["doc_type", "title", "published_date", "fiscal_year",
+                                  "pages", "fact_count", "is_demo"] if c in ddf.columns]
+        st.dataframe(ddf[show_cols], hide_index=True, use_container_width=True)
+    else:
+        st.info("No documents yet. Tower worker downloads PDFs automatically.")
+
+    # Extracted facts
+    facts = safe(client().get, f"/api/facts/{iid}", default={"items": []})
+    fact_list = facts.get("items", []) if isinstance(facts, dict) else []
+    if fact_list:
+        import pandas as pd
+        st.markdown("**Extracted Facts** (with source evidence)")
+        fdf = pd.DataFrame(fact_list)
+        show_cols = [c for c in ["fact_type", "value", "confidence", "source_excerpt",
+                                  "page_number", "extraction_model"] if c in fdf.columns]
+        st.dataframe(fdf[show_cols], hide_index=True, use_container_width=True)
+        st.caption("Every fact has a source_excerpt (verbatim quote). No AI-generated content without evidence.")
+    else:
+        st.info("No extracted facts yet.")
+
+    # Customers / Suppliers
+    cs = safe(client().get, f"/api/customers-suppliers/{iid}", default={"items": []})
+    cs_list = cs.get("items", []) if isinstance(cs, dict) else []
+    if cs_list:
+        import pandas as pd
+        st.markdown("**Customers / Suppliers / Competitors**")
+        csdf = pd.DataFrame(cs_list)
+        show_cols = [c for c in ["entity_name", "relationship", "named_explicitly",
+                                  "category_description", "confidence"] if c in csdf.columns]
+        st.dataframe(csdf[show_cols], hide_index=True, use_container_width=True)
+        st.caption("named_explicitly=False: only a category is known; no name was invented.")

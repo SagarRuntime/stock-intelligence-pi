@@ -45,6 +45,7 @@ pages = [
     st.Page("views/scanner.py", title="Scanner", icon="🔎"),
     st.Page("views/stock.py", title="Stock", icon="📊"),
     st.Page("views/triggers.py", title="Trigger history", icon="🔔"),
+    st.Page("views/performance.py", title="Performance", icon="📈"),
     st.Page("views/jobs.py", title="Job monitor", icon="⚙️"),
     st.Page("views/health.py", title="System health", icon="🩺"),
     st.Page("views/settings.py", title="Settings", icon="🛠️"),

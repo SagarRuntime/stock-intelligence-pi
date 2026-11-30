@@ -127,7 +127,8 @@ def build_handlers(engine: Engine, settings: Settings, cfg: AppConfig, calendar:
         return {"purged_jobs": n}
 
     phase2 = _build_phase2_handlers(engine, settings, cfg, calendar, provider)
-    return {**phase2, **{
+    phase34 = _build_phase34_handlers(engine, settings, cfg, calendar, provider)
+    return {**phase2, **phase34, **{
         "instrument_sync": instrument_sync,
         "historical_price_download": historical_price_download,
         "support_calculation": support_calculation,
@@ -221,4 +222,74 @@ def _build_phase2_handlers(engine, settings, cfg, calendar, provider):
         "shareholding_sync": shareholding_sync,
         "dividend_sync": dividend_sync,
         "sector_update": sector_update,
+    }
+
+
+# ── Phase 3+4 handlers ────────────────────────────────────────────────────────
+def _build_phase34_handlers(engine, settings, cfg, calendar, provider):
+    """Returns Phase 3+4 handler dict; merged into the main handlers dict."""
+    from backend.services.documents import generate_demo_intelligence
+    from backend.services.outcomes import run_pending_outcome_evaluations
+    from common.timeutil import utcnow
+
+    sf34 = session_factory(engine)
+
+    def demo_intelligence_sync(ctx: JobContext) -> dict:
+        iid = ctx.entity_id
+        if iid is None:
+            raise NonRetryable("entity_id required")
+        with sf34() as s:
+            sym = s.execute(text("SELECT symbol FROM instruments WHERE id=:i"), {"i": iid}).scalar()
+        if not sym:
+            raise NonRetryable(f"unknown instrument {iid}")
+        with sf34() as s:
+            result = generate_demo_intelligence(s, iid, sym)
+            s.commit()
+        return result
+
+    def trigger_performance_update(ctx: JobContext) -> dict:
+        """Evaluate outcomes for all alerts that have enough data."""
+        as_of = utcnow().date()
+        with sf34() as s:
+            result = run_pending_outcome_evaluations(s, as_of)
+            s.commit()
+        return result
+
+    def backtest(ctx: JobContext) -> dict:
+        """Run a backtest for an instrument."""
+        from datetime import date as _date
+
+        from analytics.backtest import backtest_strategy
+        from backend.services.analysis import load_candles
+
+        iid = ctx.entity_id
+        if iid is None:
+            raise NonRetryable("entity_id required")
+        inp = ctx.input or {}
+        start_date = _date.fromisoformat(inp["start_date"]) if inp.get("start_date") else None
+        end_date = _date.fromisoformat(inp["end_date"]) if inp.get("end_date") else None
+
+        with sf34() as s:
+            sym = s.execute(text("SELECT symbol FROM instruments WHERE id=:i"), {"i": iid}).scalar()
+            df = load_candles(s, iid, "1d", limit=1000)
+
+        if df.empty:
+            return {"error": "no candle data"}
+
+        result = backtest_strategy(df, cfg, calendar, symbol=sym or str(iid),
+                                   start_date=start_date, end_date=end_date)
+        return {
+            "symbol": result.symbol,
+            "total_signals": result.total_signals,
+            "win_rate_pct": result.win_rate_pct,
+            "avg_return_5d": result.avg_return_5d,
+            "avg_return_20d": result.avg_return_20d,
+            "sharpe_like": result.sharpe_like,
+            "error": result.error,
+        }
+
+    return {
+        "demo_intelligence_sync": demo_intelligence_sync,
+        "trigger_performance_update": trigger_performance_update,
+        "backtest": backtest,
     }

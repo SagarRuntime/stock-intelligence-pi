@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from backend.routers import auth, data, workers
 from backend.routers import fundamentals as fund_router
+from backend.routers import intelligence as intel_router
 from common.config import get_settings
 from common.logging import configure_logging
 from common.security import hash_password
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(data.router)
     app.include_router(workers.router)
     app.include_router(fund_router.router)
+    app.include_router(intel_router.router)
     return app
 
 

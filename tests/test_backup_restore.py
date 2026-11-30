@@ -59,7 +59,7 @@ def test_backup_verify_restore_cycle(scratch_url, tmp_path):
         for t in ("instruments", "watchlist", "jobs", "candles"):
             assert v.execute(text(f"SELECT count(*) FROM {t}")).scalar() == s.execute(text(f"SELECT count(*) FROM {t}")).scalar()
         assert v.execute(text("SELECT count(*) FROM instruments")).scalar() == 2
-        assert v.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
+        assert v.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0004"
     veng.dispose()
     eng.dispose()
     subprocess.run([_bin("psql"), *args, "-d", "postgres", "-c", f"DROP DATABASE {vname} WITH (FORCE)"], check=True, capture_output=True)
