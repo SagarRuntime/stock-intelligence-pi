@@ -158,10 +158,25 @@ def _csv_safe(v):
 
 
 @router.get("/scanner")
-def scanner(max_distance_pct: float = Query(3.0, ge=0, le=50), min_strength: float = Query(0, ge=0, le=100),
-            max_rsi: float | None = Query(None, ge=0, le=100), min_rel_volume: float | None = Query(None, ge=0),
-            sector: str | None = None, exchange: str | None = None, watchlist_only: bool = False,
-            limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db), _: Principal = Depends(viewer)) -> list[dict]:
+def scanner(
+    max_distance_pct: float = Query(3.0, ge=0, le=50),
+    min_strength: float = Query(0, ge=0, le=100),
+    max_rsi: float | None = Query(None, ge=0, le=100),
+    min_rel_volume: float | None = Query(None, ge=0),
+    sector: str | None = None,
+    exchange: str | None = None,
+    watchlist_only: bool = False,
+    # Phase 2 fundamental filters
+    min_roe: float | None = Query(None, description="Min ROE %"),
+    max_pe: float | None = Query(None, description="Max P/E"),
+    max_debt_equity: float | None = Query(None, description="Max debt/equity"),
+    min_promoter_pct: float | None = Query(None, description="Min promoter holding %"),
+    max_promoter_pledge: float | None = Query(None, description="Max promoter pledge %"),
+    min_revenue_growth: float | None = Query(None, description="Min revenue CAGR % (3yr)"),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: Principal = Depends(viewer),
+) -> list[dict]:
     where = ["i.listing_status='LISTED'", "z.kind='SUPPORT'"]
     p: dict = {"md": max_distance_pct, "ms": min_strength, "l": limit}
     if max_rsi is not None:
@@ -178,6 +193,30 @@ def scanner(max_distance_pct: float = Query(3.0, ge=0, le=50), min_strength: flo
         p["ex"] = exchange
     if watchlist_only:
         where.append("i.id IN (SELECT instrument_id FROM watchlist)")
+    # fundamental filters (join financial_ratios if any are set)
+    if any(v is not None for v in [min_roe, max_pe, max_debt_equity, min_revenue_growth]):
+        where.append("""i.id IN (
+            SELECT instrument_id FROM financial_ratios
+            WHERE period_type='annual' AND standalone=true
+              AND period_end = (SELECT max(r2.period_end) FROM financial_ratios r2
+                                WHERE r2.instrument_id=financial_ratios.instrument_id AND r2.period_type='annual')
+              AND (:min_roe IS NULL OR (ratios->>'roe')::numeric >= :min_roe)
+              AND (:max_pe IS NULL OR (ratios->>'pe')::numeric <= :max_pe)
+              AND (:max_de IS NULL OR (ratios->>'debt_to_equity')::numeric <= :max_de)
+        )""")
+        p["min_roe"] = min_roe
+        p["max_pe"] = max_pe
+        p["max_de"] = max_debt_equity
+    if min_promoter_pct is not None or max_promoter_pledge is not None:
+        where.append("""i.id IN (
+            SELECT instrument_id FROM shareholding_patterns
+            WHERE quarter_end = (SELECT max(q2.quarter_end) FROM shareholding_patterns q2
+                                 WHERE q2.instrument_id=shareholding_patterns.instrument_id)
+              AND (:min_pr IS NULL OR promoter_pct >= :min_pr)
+              AND (:max_pp IS NULL OR promoter_pledged_pct <= :max_pp)
+        )""")
+        p["min_pr"] = min_promoter_pct
+        p["max_pp"] = max_promoter_pledge
     sql = f"""
     WITH lastz AS (SELECT instrument_id, max(calc_date) AS d FROM sr_zones GROUP BY 1),
     px AS (SELECT DISTINCT ON (instrument_id) instrument_id, close FROM candles WHERE timeframe='1d' ORDER BY instrument_id, ts DESC)

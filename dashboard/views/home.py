@@ -1,3 +1,5 @@
+"""Home page - Phase 2: adds upcoming dividends and sector breadth."""
+
 import streamlit as st
 
 from dashboard.common import client, demo_banner, df_or_info, fmt_ist, safe, status_icon
@@ -25,23 +27,35 @@ if ing["total"]:
 left, right = st.columns(2)
 with left:
     st.subheader("Approaching / inside support")
-    rows = safe(client().get, "/api/scanner", max_distance_pct=2.0, min_strength=65, limit=15, default=[])
+    rows = safe(client().get, "/api/scanner", max_distance_pct=2.0, min_strength=65,
+                limit=15, default=[])
     d = df_or_info(rows, "No stock currently near a strong support zone.")
     if d is not None:
         d["demo"] = d["is_demo"].map({True: "DEMO", False: ""})
-        st.dataframe(d[["symbol", "price", "zone_low", "zone_high", "strength", "distance_pct", "rsi", "demo"]]
-                     .round(2), hide_index=True, use_container_width=True)
+        st.dataframe(
+            d[["symbol", "price", "zone_low", "zone_high", "strength", "distance_pct", "rsi", "demo"]]
+            .round(2),
+            hide_index=True, use_container_width=True,
+        )
 with right:
     st.subheader("Recent triggers")
     al = safe(client().get, "/api/alerts", limit=10, default={"items": []})["items"]
     d = df_or_info(al, "No triggers yet.")
     if d is not None:
         d["when"] = d["triggered_at"].map(fmt_ist)
-        st.dataframe(d[["symbol", "trigger_type", "trigger_price", "strength", "when"]], hide_index=True, use_container_width=True)
+        st.dataframe(d[["symbol", "trigger_type", "trigger_price", "strength", "when"]],
+                     hide_index=True, use_container_width=True)
+
+# ── Phase 2 additions ────────────────────────────────────────────────────────
+st.subheader("Upcoming dividends (next 30 days)")
+divs = safe(client().get, "/api/dividends/upcoming", days=30, default=[])
+d = df_or_info(divs, "No upcoming dividends in the next 30 days.")
+if d is not None:
+    st.dataframe(d.drop(columns=["is_demo"], errors="ignore"),
+                 hide_index=True, use_container_width=True)
 
 st.subheader("Jobs")
 jb = stt["jobs"]
 cols = st.columns(5)
 for col, k in zip(cols, ["pending", "running", "completed", "retry", "dead-letter"], strict=True):
     col.metric(k, jb.get(k, 0))
-st.caption("Sector strength, upcoming dividends and fundamentals arrive in Phases 2-3.")

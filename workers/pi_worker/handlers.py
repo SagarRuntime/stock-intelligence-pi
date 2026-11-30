@@ -126,7 +126,8 @@ def build_handlers(engine: Engine, settings: Settings, cfg: AppConfig, calendar:
             s.commit()
         return {"purged_jobs": n}
 
-    return {
+    phase2 = _build_phase2_handlers(engine, settings, cfg, calendar, provider)
+    return {**phase2, **{
         "instrument_sync": instrument_sync,
         "historical_price_download": historical_price_download,
         "support_calculation": support_calculation,
@@ -134,4 +135,90 @@ def build_handlers(engine: Engine, settings: Settings, cfg: AppConfig, calendar:
         "data_quality_scan": data_quality_scan,
         "notify_pending": notify_pending,
         "maintenance": maintenance,
+    }}
+
+
+# ── Phase 2 handlers ──────────────────────────────────────────────────────────
+def _build_phase2_handlers(engine, settings, cfg, calendar, provider):
+    """Returns Phase 2 handler dict; merged into the main handlers dict."""
+    from backend.services.fundamentals import (
+        compute_sector_snapshot,
+        ingest_dividends,
+        ingest_shareholding,
+        ingest_statements,
+        upsert_sector_snapshot,
+    )
+    from providers.demo_fundamentals import (
+        generate_annual_statements,
+        generate_dividends,
+        generate_quarterly_statements,
+        generate_shareholding,
+    )
+    sf2 = session_factory(engine)
+
+    def financial_result_sync(ctx: JobContext) -> dict:
+        iid = ctx.entity_id
+        if iid is None:
+            raise NonRetryable("entity_id required")
+        with sf2() as s:
+            inst = s.execute(
+                text("SELECT symbol, sector, is_demo FROM instruments WHERE id=:i"), {"i": iid}
+            ).mappings().one_or_none()
+        if not inst:
+            raise NonRetryable(f"unknown instrument {iid}")
+        ctx.check()
+        # Phase 1: demo only. Phase 2+ will call real provider APIs here.
+        ann = generate_annual_statements(inst["symbol"], inst["sector"])
+        qtr = generate_quarterly_statements(inst["symbol"], inst["sector"])
+        with sf2() as s:
+            r1 = ingest_statements(s, iid, ann, is_demo=True)
+            r2 = ingest_statements(s, iid, qtr, is_demo=True)
+            s.commit()
+        return {"annual": r1["stored"], "quarterly": r2["stored"]}
+
+    def shareholding_sync(ctx: JobContext) -> dict:
+        iid = ctx.entity_id
+        if iid is None:
+            raise NonRetryable("entity_id required")
+        with sf2() as s:
+            sym = s.execute(text("SELECT symbol FROM instruments WHERE id=:i"), {"i": iid}).scalar()
+        rows = generate_shareholding(sym)
+        with sf2() as s:
+            n = ingest_shareholding(s, iid, rows, is_demo=True)
+            s.commit()
+        return {"stored": n}
+
+    def dividend_sync(ctx: JobContext) -> dict:
+        iid = ctx.entity_id
+        if iid is None:
+            raise NonRetryable("entity_id required")
+        with sf2() as s:
+            sym = s.execute(text("SELECT symbol FROM instruments WHERE id=:i"), {"i": iid}).scalar()
+        rows = generate_dividends(sym)
+        with sf2() as s:
+            n = ingest_dividends(s, iid, rows, is_demo=True)
+            s.commit()
+        return {"stored": n}
+
+    def sector_update(ctx: JobContext) -> dict:
+        with sf2() as s:
+            sectors = [r[0] for r in s.execute(
+                text("SELECT DISTINCT sector FROM instruments WHERE sector IS NOT NULL AND listing_status='LISTED'")
+            )]
+        updated = 0
+        for sec in sectors:
+            ctx.check()
+            with sf2() as s:
+                snap = compute_sector_snapshot(s, sec)
+                if snap:
+                    upsert_sector_snapshot(s, snap)
+                    s.commit()
+                    updated += 1
+        return {"sectors_updated": updated}
+
+    return {
+        "financial_result_sync": financial_result_sync,
+        "shareholding_sync": shareholding_sync,
+        "dividend_sync": dividend_sync,
+        "sector_update": sector_update,
     }
