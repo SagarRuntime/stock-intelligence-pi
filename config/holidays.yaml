@@ -1,0 +1,19 @@
+# NSE/BSE trading holidays (weekday closures). MAINTAIN FROM THE OFFICIAL EXCHANGE CIRCULAR.
+# The sample below lists widely-known fixed-date holidays only; floating festival dates (Holi, Diwali,
+# Eid, ...) change every year and must be added from the circular. Wrong calendar => at worst a few
+# "missing candle" warnings on days the exchange was actually closed.
+open: "09:15"
+close: "15:30"
+holidays:
+  - {date: "2024-01-26", name: Republic Day}
+  - {date: "2024-08-15", name: Independence Day}
+  - {date: "2024-10-02", name: Gandhi Jayanti}
+  - {date: "2024-12-25", name: Christmas}
+  - {date: "2025-01-26", name: Republic Day (Sunday)}
+  - {date: "2025-08-15", name: Independence Day}
+  - {date: "2025-10-02", name: Gandhi Jayanti}
+  - {date: "2025-12-25", name: Christmas}
+  - {date: "2026-01-26", name: Republic Day}
+  - {date: "2026-10-02", name: Gandhi Jayanti}
+  - {date: "2026-12-25", name: Christmas}
+special_sessions: []

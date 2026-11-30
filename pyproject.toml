@@ -1,0 +1,21 @@
+[project]
+name = "stock-intelligence-pi"
+version = "0.1.0"
+description = "Self-hosted Indian stock research and alerting platform (research only, no trading)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"
+markers = [
+  "live: calls real paid/live provider APIs; skipped unless SIP_ALLOW_LIVE_TESTS=1",
+]
+timeout = 300
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B008"]

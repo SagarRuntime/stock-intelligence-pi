@@ -1,0 +1,86 @@
+# Default tunables (validated by common/config.py). Override at runtime from the dashboard (Settings) -> stored in DB.
+# Secrets do NOT belong here; use .env.
+indicators:
+  sma_periods:
+  - 20
+  - 50
+  - 100
+  - 200
+  ema_periods:
+  - 9
+  - 20
+  - 50
+  rsi_period: 14
+  macd:
+  - 12
+  - 26
+  - 9
+  atr_period: 14
+  bollinger_period: 20
+  bollinger_std: 2.0
+  volume_avg_period: 20
+  high_low_window: 252
+  gap_threshold_pct: 1.0
+  momentum_periods:
+  - 5
+  - 20
+  - 60
+  relative_strength_period: 63
+  benchmark_symbol: NIFTY 50
+support:
+  pivot_left: 5
+  pivot_right: 5
+  lookback_days: 500
+  cluster_tolerance_pct: 1.0
+  atr_adjusted_tolerance: true
+  min_touch_separation_bars: 5
+  reaction_window_bars: 10
+  break_buffer_pct: 0.5
+  max_zones_per_side: 4
+  fib_lookback_days: 252
+  volume_profile_bins: 40
+  volume_node_quantile: 0.85
+  use_gap_boundaries: true
+  min_zone_width_pct: 0.3
+alerts:
+  min_strength: 65.0
+  approach_pct: 1.0
+  approach_atr_mult: 0.5
+  reset_distance_mult: 2.5
+  cooldown_hours:
+    APPROACHING_SUPPORT: 24.0
+    ENTERING_SUPPORT: 12.0
+    REVERSAL_CONFIRMATION: 12.0
+    SUPPORT_BROKEN: 24.0
+    SUPPORT_RECLAIMED: 24.0
+    APPROACHING_RESISTANCE: 24.0
+    RESISTANCE_BREAKOUT: 24.0
+  max_alerts_per_run: 25
+  stale_minutes_market_hours: 30
+  enabled_types:
+  - APPROACHING_SUPPORT
+  - ENTERING_SUPPORT
+  - REVERSAL_CONFIRMATION
+  - SUPPORT_BROKEN
+  - SUPPORT_RECLAIMED
+  - APPROACHING_RESISTANCE
+  - RESISTANCE_BREAKOUT
+schedule:
+  watchlist_refresh_minutes: 5
+  liquid_refresh_minutes: 15
+  eod_run_after_ist: '16:15'
+  announcements_minutes: 30
+  data_quality_scan_ist: 02:30
+  history_years: 10
+  history_years_demo: 3
+  ingest_batch_size: 500
+  liquid_priority_max: 4
+retention:
+  daily_backups: 7
+  weekly_backups: 5
+  job_history_days: 30
+  audit_log_days: 365
+  provider_audit_days: 30
+  intraday_days: 90
+algo_version: sr-1.0.0
+ind_version: ind-1.0.0

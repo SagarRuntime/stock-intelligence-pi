@@ -1,0 +1,74 @@
+"""APScheduler process on the Pi: it only ENQUEUES jobs; actual work happens in the job runner.
+Market hours come from the exchange calendar (never hard-coded)."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+
+from apscheduler.schedulers.blocking import BlockingScheduler
+from sqlalchemy import Engine, text
+
+from backend.services import jobs
+from common.config import AppConfig
+from common.market_calendar import MarketCalendar
+from common.timeutil import IST, utcnow
+from database.session import session_factory
+
+log = logging.getLogger("sip.scheduler")
+
+
+def enqueue_ingestion(engine: Engine, cfg: AppConfig, only_watchlist: bool = False) -> int:
+    """One historical/incremental download job per instrument, lower priority number = sooner.
+    Job priority: 100 + instrument.priority*10 so the watchlist (1) always runs first."""
+    sf = session_factory(engine)
+    n = 0
+    with sf() as s:
+        q = ("SELECT id, priority FROM instruments WHERE listing_status='LISTED' AND trading_status='ACTIVE'"
+             + (" AND priority = 1" if only_watchlist else "") + " ORDER BY priority, id")
+        for r in s.execute(text(q)).all():
+            if jobs.enqueue(s, "historical_price_download", entity_id=r.id, priority=100 + r.priority * 10,
+                            dedupe_key=f"hist:{r.id}", algo_version=cfg.ind_version):
+                n += 1
+        s.commit()
+    return n
+
+
+def bootstrap(engine: Engine, cfg: AppConfig) -> None:
+    sf = session_factory(engine)
+    with sf() as s:
+        jobs.enqueue(s, "instrument_sync", priority=1, dedupe_key="instrument_sync")
+        s.commit()
+
+
+def build_scheduler(engine: Engine, cfg: AppConfig, calendar: MarketCalendar) -> BlockingScheduler:
+    sf = session_factory(engine)
+    sch = BlockingScheduler(timezone=IST)
+
+    def watchlist_tick() -> None:
+        if calendar.is_market_open(utcnow()):
+            enqueue_ingestion(engine, cfg, only_watchlist=True)
+
+    def eod_tick() -> None:
+        if calendar.is_trading_day(datetime.now(IST).date()):
+            enqueue_ingestion(engine, cfg)
+
+    def notify_tick() -> None:
+        with sf() as s:
+            jobs.enqueue(s, "notify_pending", priority=5, dedupe_key="notify_pending")
+            s.commit()
+
+    def nightly() -> None:
+        with sf() as s:
+            jobs.enqueue(s, "data_quality_scan", priority=900, dedupe_key="dq_scan")
+            jobs.enqueue(s, "maintenance", priority=950, dedupe_key="maintenance")
+            s.commit()
+
+    hh, mm = (int(x) for x in cfg.schedule.eod_run_after_ist.split(":"))
+    qh, qm = (int(x) for x in cfg.schedule.data_quality_scan_ist.split(":"))
+    sch.add_job(watchlist_tick, "interval", minutes=cfg.schedule.watchlist_refresh_minutes, id="watchlist",
+                max_instances=1, coalesce=True)
+    sch.add_job(eod_tick, "cron", day_of_week="mon-fri", hour=hh, minute=mm, id="eod", max_instances=1, coalesce=True)
+    sch.add_job(notify_tick, "interval", minutes=1, id="notify", max_instances=1, coalesce=True)
+    sch.add_job(nightly, "cron", hour=qh, minute=qm, id="nightly", max_instances=1, coalesce=True)
+    return sch

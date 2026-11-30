@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+import streamlit as st
+
+from dashboard.api_client import ApiClient, ApiError
+
+IST = ZoneInfo("Asia/Kolkata")
+DISCLAIMER = "Research tool only - scores and alerts are NOT investment advice and are not guaranteed to be correct."
+
+
+def client() -> ApiClient:
+    return st.session_state["api"]
+
+
+def fmt_ist(v: str | datetime | None) -> str:
+    if not v:
+        return "-"
+    dt = datetime.fromisoformat(v) if isinstance(v, str) else v
+    return dt.astimezone(IST).strftime("%d-%m-%Y %H:%M IST")
+
+
+def safe(fn, *a, default=None, **kw):
+    """Call the API, showing a friendly error instead of a stack trace."""
+    try:
+        return fn(*a, **kw)
+    except ApiError as exc:
+        if exc.status == 401:
+            st.session_state.pop("api", None)
+            st.rerun()
+        st.error(f"API error: {exc}")
+        return default
+
+
+def demo_banner(show: bool) -> None:
+    if show:
+        st.warning("DEMO MODE - all prices are SYNTHETIC sample data, not live market data. "
+                   "Set SIP_PROVIDER and credentials in .env to use real data.", icon="⚠️")
+
+
+def df_or_info(rows: list[dict], empty: str = "No data yet.") -> pd.DataFrame | None:
+    if not rows:
+        st.info(empty)
+        return None
+    return pd.DataFrame(rows)
+
+
+def status_icon(s: str) -> str:
+    return {"OK": "🟢", "WARN": "🟠", "FAIL": "🔴", "OFFLINE": "⚫", "DEMO": "🟣", "DEGRADED": "🟠", "DOWN": "🔴"}.get(s, "⚪")
+
+
+API_URL = os.environ.get("SIP_API_BASE_URL", "http://backend:8000")

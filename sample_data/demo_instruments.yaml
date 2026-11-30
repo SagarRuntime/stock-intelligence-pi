@@ -1,0 +1,403 @@
+instruments:
+- exchange: NSE
+  symbol: RELIANCE
+  name: Reliance Industries
+  isin: INEDEMO00001
+  code: '900001'
+  sector: Energy
+  industry: Oil & Gas Refining
+  face_value: 1
+  mcap: 1800000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: TCS
+  name: Tata Consultancy Services
+  isin: INEDEMO00002
+  code: '900002'
+  sector: Information Technology
+  industry: IT Services
+  face_value: 1
+  mcap: 1400000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: HDFCBANK
+  name: HDFC Bank
+  isin: INEDEMO00003
+  code: '900003'
+  sector: Financial Services
+  industry: Private Bank
+  face_value: 1
+  mcap: 1300000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: INFY
+  name: Infosys
+  isin: INEDEMO00004
+  code: '900004'
+  sector: Information Technology
+  industry: IT Services
+  face_value: 1
+  mcap: 650000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: ICICIBANK
+  name: ICICI Bank
+  isin: INEDEMO00005
+  code: '900005'
+  sector: Financial Services
+  industry: Private Bank
+  face_value: 1
+  mcap: 900000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: ITC
+  name: ITC
+  isin: INEDEMO00006
+  code: '900006'
+  sector: FMCG
+  industry: Diversified FMCG
+  face_value: 1
+  mcap: 550000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: SBIN
+  name: State Bank of India
+  isin: INEDEMO00007
+  code: '900007'
+  sector: Financial Services
+  industry: Public Bank
+  face_value: 1
+  mcap: 700000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: BHARTIARTL
+  name: Bharti Airtel
+  isin: INEDEMO00008
+  code: '900008'
+  sector: Telecommunication
+  industry: Telecom Services
+  face_value: 1
+  mcap: 850000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: LT
+  name: Larsen & Toubro
+  isin: INEDEMO00009
+  code: '900009'
+  sector: Construction
+  industry: Engineering & Construction
+  face_value: 1
+  mcap: 480000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: HINDUNILVR
+  name: Hindustan Unilever
+  isin: INEDEMO00010
+  code: '900010'
+  sector: FMCG
+  industry: Household Products
+  face_value: 1
+  mcap: 560000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: TATAMOTORS
+  name: Tata Motors
+  isin: INEDEMO00011
+  code: '900011'
+  sector: Automobile
+  industry: Passenger Vehicles
+  face_value: 1
+  mcap: 300000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: MARUTI
+  name: Maruti Suzuki
+  isin: INEDEMO00012
+  code: '900012'
+  sector: Automobile
+  industry: Passenger Vehicles
+  face_value: 1
+  mcap: 380000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: SUNPHARMA
+  name: Sun Pharmaceutical
+  isin: INEDEMO00013
+  code: '900013'
+  sector: Healthcare
+  industry: Pharmaceuticals
+  face_value: 1
+  mcap: 420000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: TATASTEEL
+  name: Tata Steel
+  isin: INEDEMO00014
+  code: '900014'
+  sector: Metals & Mining
+  industry: Steel
+  face_value: 1
+  mcap: 190000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: NTPC
+  name: NTPC
+  isin: INEDEMO00015
+  code: '900015'
+  sector: Power
+  industry: Power Generation
+  face_value: 1
+  mcap: 330000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: ONGC
+  name: Oil & Natural Gas Corp
+  isin: INEDEMO00016
+  code: '900016'
+  sector: Energy
+  industry: Oil Exploration
+  face_value: 1
+  mcap: 300000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: ASIANPAINT
+  name: Asian Paints
+  isin: INEDEMO00017
+  code: '900017'
+  sector: Consumer Durables
+  industry: Paints
+  face_value: 1
+  mcap: 230000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: TITAN
+  name: Titan Company
+  isin: INEDEMO00018
+  code: '900018'
+  sector: Consumer Durables
+  industry: Jewellery
+  face_value: 1
+  mcap: 300000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: WIPRO
+  name: Wipro
+  isin: INEDEMO00019
+  code: '900019'
+  sector: Information Technology
+  industry: IT Services
+  face_value: 1
+  mcap: 260000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: COALINDIA
+  name: Coal India
+  isin: INEDEMO00020
+  code: '900020'
+  sector: Metals & Mining
+  industry: Coal
+  face_value: 1
+  mcap: 250000
+  indices:
+  - NIFTY 50
+- exchange: NSE
+  symbol: DMART
+  name: Avenue Supermarts
+  isin: INEDEMO00021
+  code: '900021'
+  sector: Consumer Services
+  industry: Retail
+  face_value: 1
+  mcap: 270000
+  indices:
+  - NIFTY NEXT 50
+- exchange: NSE
+  symbol: PIDILITIND
+  name: Pidilite Industries
+  isin: INEDEMO00022
+  code: '900022'
+  sector: Chemicals
+  industry: Specialty Chemicals
+  face_value: 1
+  mcap: 150000
+  indices:
+  - NIFTY NEXT 50
+- exchange: NSE
+  symbol: BANKBARODA
+  name: Bank of Baroda
+  isin: INEDEMO00023
+  code: '900023'
+  sector: Financial Services
+  industry: Public Bank
+  face_value: 1
+  mcap: 130000
+  indices:
+  - NIFTY NEXT 50
+- exchange: NSE
+  symbol: GAIL
+  name: GAIL (India)
+  isin: INEDEMO00024
+  code: '900024'
+  sector: Energy
+  industry: Gas Distribution
+  face_value: 1
+  mcap: 125000
+  indices:
+  - NIFTY NEXT 50
+- exchange: NSE
+  symbol: HAL
+  name: Hindustan Aeronautics
+  isin: INEDEMO00025
+  code: '900025'
+  sector: Capital Goods
+  industry: Aerospace & Defence
+  face_value: 1
+  mcap: 300000
+  indices:
+  - NIFTY NEXT 50
+- exchange: NSE
+  symbol: DABUR
+  name: Dabur India
+  isin: INEDEMO00026
+  code: '900026'
+  sector: FMCG
+  industry: Personal Care
+  face_value: 1
+  mcap: 95000
+  indices:
+  - NIFTY NEXT 50
+- exchange: NSE
+  symbol: SIEMENS
+  name: Siemens
+  isin: INEDEMO00027
+  code: '900027'
+  sector: Capital Goods
+  industry: Electrical Equipment
+  face_value: 1
+  mcap: 230000
+  indices:
+  - NIFTY NEXT 50
+- exchange: NSE
+  symbol: MPHASIS
+  name: Mphasis
+  isin: INEDEMO00028
+  code: '900028'
+  sector: Information Technology
+  industry: IT Services
+  face_value: 1
+  mcap: 50000
+  indices:
+  - NIFTY 200
+- exchange: NSE
+  symbol: ASHOKLEY
+  name: Ashok Leyland
+  isin: INEDEMO00029
+  code: '900029'
+  sector: Automobile
+  industry: Commercial Vehicles
+  face_value: 1
+  mcap: 65000
+  indices:
+  - NIFTY 200
+- exchange: NSE
+  symbol: FEDERALBNK
+  name: Federal Bank
+  isin: INEDEMO00030
+  code: '900030'
+  sector: Financial Services
+  industry: Private Bank
+  face_value: 1
+  mcap: 50000
+  indices:
+  - NIFTY 200
+- exchange: NSE
+  symbol: CESC
+  name: CESC
+  isin: INEDEMO00031
+  code: '900031'
+  sector: Power
+  industry: Power Distribution
+  face_value: 1
+  mcap: 20000
+  indices:
+  - NIFTY 500
+- exchange: NSE
+  symbol: KPITTECH
+  name: KPIT Technologies
+  isin: INEDEMO00032
+  code: '900032'
+  sector: Information Technology
+  industry: Engineering Services
+  face_value: 1
+  mcap: 45000
+  indices:
+  - NIFTY 500
+- exchange: NSE
+  symbol: TRIDENT
+  name: Trident
+  isin: INEDEMO00033
+  code: '900033'
+  sector: Textiles
+  industry: Textile Mills
+  face_value: 1
+  mcap: 17000
+  indices: []
+- exchange: NSE
+  symbol: RAILTEL
+  name: RailTel Corporation
+  isin: INEDEMO00034
+  code: '900034'
+  sector: Telecommunication
+  industry: Telecom Infrastructure
+  face_value: 1
+  mcap: 12000
+  indices: []
+- exchange: BSE
+  symbol: RELIANCE
+  name: Reliance Industries
+  isin: INEDEMO00001
+  code: '500325'
+  sector: Energy
+  industry: Oil & Gas Refining
+  face_value: 1
+  mcap: 1800000
+  indices: []
+- exchange: BSE
+  symbol: TCS
+  name: Tata Consultancy Services
+  isin: INEDEMO00002
+  code: '532540'
+  sector: Information Technology
+  industry: IT Services
+  face_value: 1
+  mcap: 1400000
+  indices: []
+- exchange: NSE
+  symbol: NIFTY 50
+  name: Nifty 50 Index
+  isin: null
+  code: IDX1
+  sector: Index
+  industry: Benchmark
+  face_value: 0
+  mcap: null
+  indices: []

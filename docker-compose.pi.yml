@@ -1,0 +1,111 @@
+# Raspberry Pi stack.  Usage:  docker compose -f docker-compose.pi.yml --env-file .env up -d
+# Start via scripts/pi/deploy_pi.sh - it verifies the USB HDD is mounted FIRST.
+name: stockintel
+
+x-app: &app
+  build: {context: ., dockerfile: docker/Dockerfile}
+  image: stockintel-app:local
+  restart: unless-stopped
+  env_file: .env
+  environment: &app-env
+    SIP_DATABASE_URL: postgresql+psycopg://sip_app:${SIP_APP_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    SIP_DATA_ROOT: /data
+    SIP_CONFIG_DIR: /app/config
+    SIP_API_BASE_URL: http://backend:8000
+  volumes:
+    # create_host_path:false => if the HDD is not mounted the container FAILS instead of Docker silently
+    # creating an empty directory on the microSD card.
+    - type: bind
+      source: ${SIP_HOST_DATA_ROOT:-/mnt/stockdata}
+      target: /data
+      bind: {create_host_path: false}
+  logging: &logging
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}   # logs on SD card must not grow without bound
+  networks: [internal]
+
+services:
+  postgres:
+    image: postgres:16-bookworm            # multi-arch incl. linux/arm64
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      SIP_OWNER_PASSWORD: ${SIP_OWNER_PASSWORD}
+      SIP_APP_PASSWORD: ${SIP_APP_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command: >
+      postgres -c config_file=/etc/postgresql/pg.conf -c hba_file=/etc/postgresql/pg_hba.conf
+    volumes:
+      # HIGH-WRITE data lives on the USB HDD, never on the microSD card.
+      - type: bind
+        source: ${SIP_HOST_DATA_ROOT:-/mnt/stockdata}/postgres
+        target: /var/lib/postgresql/data
+        bind: {create_host_path: false}
+      - ./docker/postgres/pg-${SIP_PI_RAM_PROFILE:-4gb}.conf:/etc/postgresql/pg.conf:ro
+      - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    # NO "ports:" section: PostgreSQL is reachable only from the internal network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB}"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    shm_size: 256mb
+    logging: *logging
+    networks: [internal]
+
+  migrate:
+    <<: *app
+    restart: "no"
+    environment:
+      <<: *app-env
+      SIP_MIGRATION_DATABASE_URL: postgresql+psycopg://sip_owner:${SIP_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  backend:
+    <<: *app
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    ports:
+      - "${SIP_BIND_ADDR:-127.0.0.1}:${SIP_API_PORT:-8000}:8000"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  dashboard:
+    <<: *app
+    command: ["streamlit", "run", "dashboard/app.py", "--server.port=8501", "--server.address=0.0.0.0",
+              "--server.headless=true", "--browser.gatherUsageStats=false", "--server.enableXsrfProtection=true"]
+    ports:
+      - "${SIP_BIND_ADDR:-127.0.0.1}:${SIP_DASHBOARD_PORT:-8501}:8501"
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  pi-worker:
+    <<: *app
+    command: ["python", "-m", "workers.pi_worker.main"]
+    stop_grace_period: 45s                 # lets in-flight jobs finish / be released cleanly
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    deploy:
+      resources:
+        limits: {memory: 1g}
+
+networks:
+  internal:
+    driver: bridge

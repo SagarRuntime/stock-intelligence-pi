@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest>=8
+pytest-timeout>=2.3
+ruff>=0.4
+pre-commit>=3.7
+pgserver>=0.1.4   # embedded PostgreSQL used by the integration tests (no Docker needed)

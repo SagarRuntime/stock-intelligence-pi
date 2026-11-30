@@ -1,0 +1,18 @@
+# Tower PC worker (Phase 1 skeleton: heartbeat + GPU report; heavy jobs arrive in Phase 3). The tower POLLS the Pi; the Pi never pushes.
+# Windows 11: Docker Desktop (WSL2 backend) + NVIDIA driver.  Linux: Docker + nvidia-container-toolkit.
+name: stockintel-tower
+services:
+  tower-worker:
+    build: {context: ., dockerfile: docker/Dockerfile.tower}
+    restart: unless-stopped
+    environment:
+      SIP_API_BASE_URL: ${SIP_PI_API_URL:?set SIP_PI_API_URL, e.g. http://raspberrypi.local:8000}
+      SIP_WORKER_API_TOKEN: ${SIP_WORKER_API_TOKEN:?create with POST /api/auth/tokens on the Pi}
+      SIP_WORKER_NAME: ${SIP_WORKER_NAME:-tower}
+    command: ["python", "-m", "workers.tower_worker.main"]
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+    logging: {driver: json-file, options: {max-size: "20m", max-file: "3"}}
