@@ -62,26 +62,24 @@ ON_PI=0
 info "Output directory: $OUTPUT_DIR"
 info "Platform: $(uname -m) | Docker: $IN_DOCKER | Pi: $ON_PI"
 
-# ── Install dependencies ──────────────────────────────────────────────────────
-info "Checking Python dependencies..."
-
-# Detect Python
-if command -v python3 >/dev/null 2>&1; then
-    PY=python3
-elif command -v python >/dev/null 2>&1; then
-    PY=python
-else
-    fail "Python not found. Install python3."
+# ── Use dedicated venv (avoids Raspberry Pi OS externally-managed error) ────
+VENV_DIR="$REPO_ROOT/.screener-venv"
+info "Checking Python venv..."
+if [ ! -f "$VENV_DIR/bin/python" ]; then
+    info "Creating venv at $VENV_DIR ..."
+    python3 -m venv "$VENV_DIR"
 fi
-
-# Install playwright if not present
+PY="$VENV_DIR/bin/python"
+PIP="$VENV_DIR/bin/pip"
 if ! $PY -c "import playwright" 2>/dev/null; then
-    info "Installing playwright..."
-    $PY -m pip install -q playwright requests
-    $PY -m playwright install chromium --with-deps 2>&1 | tail -5
+    info "Installing playwright into venv..."
+    $PIP install -q --upgrade pip
+    $PIP install -q playwright requests openpyxl
+    sudo apt-get install -y --no-install-recommends         libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0         libcups2 libdrm2 libxkbcommon0 libxcomposite1         libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2         libpango-1.0-0 libcairo2 libatspi2.0-0 2>/dev/null || true
+    $VENV_DIR/bin/playwright install chromium 2>&1 | tail -3
     ok "playwright installed"
 else
-    ok "playwright already installed"
+    ok "playwright ready"
 fi
 
 # ── Run the download ──────────────────────────────────────────────────────────
