@@ -58,9 +58,22 @@ sudo apt-get install -y --no-install-recommends \
 $VENV_DIR/bin/playwright install chromium 2>&1 | tail -3
 ok "Chromium installed"
 
-# ── Create log directory ──────────────────────────────────────────────────────
-LOG_DIR="${SIP_HOST_DATA_ROOT:-/mnt/stockdata}/logs"
-mkdir -p "$LOG_DIR"
+# ── Create required directories ───────────────────────────────────────────────
+DATA_ROOT="${SIP_HOST_DATA_ROOT:-/mnt/stockdata}"
+LOG_DIR="$DATA_ROOT/logs"
+SCREENER_DIR="${SIP_SCREENER_DIR:-$DATA_ROOT/market-data/screener}"
+
+# Create dirs if missing (use sudo only if needed)
+for dir in "$LOG_DIR" "$SCREENER_DIR"; do
+    if [ ! -d "$dir" ]; then
+        if sudo mkdir -p "$dir" 2>/dev/null; then
+            sudo chown "$(id -u):$(id -g)" "$dir"
+            ok "Created $dir"
+        else
+            mkdir -p "$dir" || warn "Could not create $dir — run: sudo mkdir -p $dir && sudo chown $USER:$USER $dir"
+        fi
+    fi
+done
 
 # ── Add cron job (every hour at :15) ─────────────────────────────────────────
 CRON_CMD="15 * * * * cd $REPO_ROOT && $PY scripts/screener_scheduled_download.py --batch-only >> $LOG_DIR/screener_download.log 2>&1"

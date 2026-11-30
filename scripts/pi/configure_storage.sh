@@ -43,6 +43,11 @@ chmod 700 "$DATA_ROOT/backups"
 sudo chown 999:999 "$DATA_ROOT/postgres"; sudo chmod 700 "$DATA_ROOT/postgres"
 # the app container user (uid 10001) writes documents/market-data/cache/logs/export
 sudo chown -R 10001:10001 "$DATA_ROOT"/{documents,market-data,logs,export,cache}
+# Also give the current Pi user write access to market-data and logs
+# (needed for screener download scripts that run as the pi user, not in Docker)
+sudo chmod -R a+rwX "$DATA_ROOT/market-data"
+sudo chmod -R a+rwX "$DATA_ROOT/logs"
+sudo chmod -R a+rwX "$DATA_ROOT/export"
 echo "stockdata $(date -u +%FT%TZ) uuid=$UUID" > "$DATA_ROOT/$MARKER"
 info "directory layout + marker created on the HDD"
 
