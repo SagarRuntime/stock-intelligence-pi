@@ -1,0 +1,30 @@
+# Ensure consistent line endings across platforms
+* text=auto
+
+# Shell scripts must always use LF (CRLF breaks bash on Linux/Pi)
+*.sh    text eol=lf
+*.bash  text eol=lf
+
+# Python files
+*.py    text eol=lf
+
+# Windows PowerShell scripts use CRLF
+*.ps1   text eol=crlf
+
+# Config / data files
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.toml  text eol=lf
+*.ini   text eol=lf
+*.env   text eol=lf
+*.env.example text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.sql   text eol=lf
+*.csv   text eol=lf
+
+# Binary files - no line ending conversion
+*.png   binary
+*.jpg   binary
+*.gz    binary
+*.dump  binary
