@@ -76,6 +76,20 @@ class Settings(BaseSettings):
     # Screener.in CSV exports
     screener_dir: Path | None = None
 
+    # Screener.in Excel exports (one .xlsx per company)
+    screener_excel_dir: Path | None = None
+
+    # --- multi-source settings ------------------------------------------------------------
+    # When True, ALL available free providers are combined into a MultiSourceProvider.
+    # Set False to use only the single provider named in SIP_PROVIDER (legacy mode).
+    use_multi_source: bool = True
+    # Use yfinance as an additional EOD fallback (requires: pip install yfinance)
+    yfinance_enabled: bool = True
+    # Use NSE official public endpoints (bhavcopy, delivery, index constituents)
+    nse_official_enabled: bool = True
+    # Use BSE official public endpoints (bhavcopy, corporate actions)
+    bse_official_enabled: bool = True
+
     # --- news feeds -----------------------------------------------------------------------
     news_enabled: bool = True
     news_sources: str = "nse_announcements,bse_announcements,et_markets,moneycontrol"
@@ -100,7 +114,10 @@ class Settings(BaseSettings):
     @classmethod
     def _provider_known(cls, v: str) -> str:
         v = v.lower().strip()
-        known = {"demo", "kite", "csv_eod", "upstox", "angel_one", "nse_bhavcopy"}
+        known = {
+            "demo", "kite", "csv_eod", "upstox", "angel_one",
+            "nse_bhavcopy", "nse_official", "bse_official", "yfinance",
+        }
         if v not in known:
             raise ValueError(f"SIP_PROVIDER must be one of: {', '.join(sorted(known))}")
         return v
