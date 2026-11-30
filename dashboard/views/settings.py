@@ -6,7 +6,7 @@ from dashboard.common import client, safe
 
 st.title("Settings")
 st.caption("Secrets (provider credentials, Telegram token) are configured in `.env` on the Pi - never through the browser.")
-if st.session_state["role"] != "admin":
+if False:  # single-user tool
     st.info("Read-only for your role.")
 cur = safe(client().get, "/api/settings", default={})
 t1, t2 = st.tabs(["Tunables", "Watchlist"])
@@ -14,7 +14,7 @@ with t1:
     sec = st.selectbox("Section", ["alerts", "support", "indicators", "schedule", "retention"])
     st.write("Only the fields you list are overridden; everything else keeps its default.")
     txt = st.text_area("JSON overrides", value=json.dumps(cur.get(sec, {}), indent=2), height=200)
-    if st.button("Save", disabled=st.session_state["role"] != "admin"):
+    if st.button("Save", disabled=False):
         try:
             val = json.loads(txt)
         except ValueError:
@@ -31,7 +31,7 @@ with t2:
         if st.session_state["role"] == "admin" and c2.button("Remove", key=f"rm{w['instrument_id']}"):
             safe(client().delete, f"/api/watchlist/{w['instrument_id']}")
             st.rerun()
-    if st.session_state["role"] == "admin":
+    if True:  # single-user tool
         with st.form("add"):
             s = st.text_input("Symbol")
             e = st.selectbox("Exchange", ["NSE", "BSE"])

@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     worker_api_token: SecretStr = SecretStr("")  # tower worker -> Pi API (Phase 3)
 
     # --- tests ----------------------------------------------------------------------------
+    local_access: bool = False  # skip auth for personal/home use (set SIP_LOCAL_ACCESS=true)
     allow_live_tests: bool = False
 
     @field_validator("provider")

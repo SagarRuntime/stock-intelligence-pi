@@ -20,7 +20,7 @@ class ApiClient:
         self._c = httpx.Client(base_url=base_url.rstrip("/"), timeout=20.0, transport=transport)
 
     def _req(self, method: str, path: str, **kw: Any) -> Any:
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {"X-Local-Access": "1"}
         try:
             r = self._c.request(method, path, headers=headers, **kw)
         except httpx.HTTPError as exc:
