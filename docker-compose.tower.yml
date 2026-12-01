@@ -1,32 +1,14 @@
-# Tower PC stack — full analysis + dashboard.
+# Tower PC stack — Streamlit dashboard + LLM/OCR/PDF worker.
 # Windows 11: Docker Desktop (WSL2 backend) + NVIDIA driver.
 # Linux:       Docker + nvidia-container-toolkit.
 #
 # Usage:  docker compose -f docker-compose.tower.yml --env-file .env.tower up -d
-# Quick:  .\scripts\tower\setup_tower_windows.ps1 -PiIp 192.168.0.206 -DbPassword xxx -WorkerToken sip_xxx
+# Setup:  irm https://raw.githubusercontent.com/SagarRuntime/stock-intelligence-pi/main/scripts/setup_tower_windows.ps1 | iex
 #
-# The Tower connects to the Pi's PostgreSQL directly over LAN (port 5432) for heavy reads/writes.
-# The Tower also polls the Pi's FastAPI for the tower job queue.
-# When the Tower is off the Pi continues collecting data and sending Telegram alerts.
+# Tower connects to Pi's PostgreSQL directly over LAN (port 5432).
+# Pi does ALL analysis; Tower only does LLM/OCR/PDF/embeddings.
+# When Tower is off the Pi continues collecting + analysing + alerting normally.
 name: stockintel-tower
-
-x-tower-env: &tower-env
-  # ── Pi connection ──────────────────────────────────────────────────────────
-  SIP_API_BASE_URL: ${SIP_PI_API_URL:?set SIP_PI_API_URL in .env.tower, e.g. http://192.168.0.206:8000}
-  SIP_WORKER_API_TOKEN: ${SIP_WORKER_API_TOKEN:?create with POST /api/auth/tokens on the Pi}
-  # ── Pi database (direct connection for heavy reads/writes) ─────────────────
-  SIP_DATABASE_URL: ${SIP_DATABASE_URL:-postgresql+psycopg://${SIP_DB_USER:-sip_app}:${SIP_DB_PASSWORD}@${SIP_PI_IP}:5432/${SIP_DB_NAME:-stockintel}}
-  # ── Ollama ─────────────────────────────────────────────────────────────────
-  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-  OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
-  OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
-  # ── Worker settings ────────────────────────────────────────────────────────
-  SIP_WORKER_NAME: ${SIP_WORKER_NAME:-tower}
-  SIP_WORKER_QUEUE: tower
-  SIP_WORKER_JOBS: support_calculation,indicator_calculation,financial_result_sync,document_download,pdf_extraction,llm_extraction,embedding_generation,customer_supplier_extraction,sector_update,trigger_performance_update,backtest,screener_excel_sync
-  SIP_WORKER_CONCURRENCY: ${SIP_WORKER_CONCURRENCY:-4}
-  SIP_DATA_ROOT: /data
-  SIP_LOG_LEVEL: ${SIP_LOG_LEVEL:-INFO}
 
 services:
   # ── Streamlit dashboard ────────────────────────────────────────────────────
@@ -38,9 +20,10 @@ services:
     restart: unless-stopped
     env_file: .env.tower
     environment:
-      SIP_API_BASE_URL: ${SIP_PI_API_URL:?set SIP_PI_API_URL in .env.tower}
-      SIP_DATABASE_URL: ${SIP_DATABASE_URL:-postgresql+psycopg://${SIP_DB_USER:-sip_app}:${SIP_DB_PASSWORD}@${SIP_PI_IP}:5432/${SIP_DB_NAME:-stockintel}}
+      SIP_API_BASE_URL: ${SIP_API_BASE_URL:?set SIP_API_BASE_URL in .env.tower, e.g. http://192.168.0.206:8000}
+      SIP_DATABASE_URL: ${SIP_DATABASE_URL:?set SIP_DATABASE_URL in .env.tower pointing to Pi PostgreSQL}
       SIP_DATA_ROOT: /data
+      SIP_LOCAL_ACCESS: "true"
       SIP_LOG_LEVEL: ${SIP_LOG_LEVEL:-INFO}
     command:
       - streamlit
@@ -64,16 +47,28 @@ services:
       driver: json-file
       options: {max-size: "20m", max-file: "3"}
 
-  # ── Tower worker ───────────────────────────────────────────────────────────
-  # Handles all heavy analysis: indicators, S/R zones, LLM extraction, fundamentals.
-  # Reads/writes Pi's PostgreSQL directly over LAN (not via API for bulk data).
-  # Also polls Pi's API for the tower job queue.
+  # ── Tower worker — LLM / OCR / PDF / embeddings ONLY ──────────────────────
+  # Pi does all analysis. Tower only handles heavy AI jobs.
   tower-worker:
     build: {context: ., dockerfile: docker/Dockerfile.tower}
     restart: unless-stopped
     env_file: .env.tower
     environment:
-      <<: *tower-env
+      SIP_API_BASE_URL: ${SIP_API_BASE_URL:?set SIP_API_BASE_URL in .env.tower}
+      SIP_WORKER_API_TOKEN: ${SIP_WORKER_API_TOKEN:?create with POST /api/auth/tokens on the Pi}
+      SIP_DATABASE_URL: ${SIP_DATABASE_URL:?set SIP_DATABASE_URL in .env.tower}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+      SIP_WORKER_NAME: ${SIP_WORKER_NAME:-tower}
+      SIP_WORKER_QUEUE: tower
+      # Tower handles ONLY LLM/OCR/PDF/embedding jobs — Pi does everything else.
+      SIP_WORKER_JOBS: >-
+        llm_extraction,pdf_extraction,ocr,embedding_generation,
+        document_download,customer_supplier_extraction
+      SIP_WORKER_CONCURRENCY: ${SIP_WORKER_CONCURRENCY:-4}
+      SIP_DATA_ROOT: /data
+      SIP_LOG_LEVEL: ${SIP_LOG_LEVEL:-INFO}
     command: ["python", "-m", "workers.tower_worker.main"]
     stop_grace_period: 60s
     volumes:

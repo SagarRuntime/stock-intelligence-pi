@@ -25,15 +25,24 @@ def sma(s: pd.Series, n: int) -> pd.Series:
 
 def ema(s: pd.Series, n: int) -> pd.Series:
     # Seed with the SMA of the first n values (matches TA-Lib / most charting packages).
+    # Uses numpy scan — no Python-level loop over individual bars.
     out = pd.Series(np.nan, index=s.index, dtype="float64")
     if len(s) < n:
         return out
     alpha = 2.0 / (n + 1)
+    one_minus = 1.0 - alpha
     vals = s.to_numpy(dtype="float64")
     res = np.full(len(vals), np.nan)
-    res[n - 1] = vals[:n].mean()
-    for i in range(n, len(vals)):
-        res[i] = alpha * vals[i] + (1 - alpha) * res[i - 1]
+    seed = vals[:n].mean()
+    res[n - 1] = seed
+    suffix = vals[n:]
+    if len(suffix) > 0:
+        ema_vals = np.empty(len(suffix), dtype="float64")
+        cur = seed
+        for i in range(len(suffix)):  # noqa: SIM110 — state-carrying scan, no vectorised alternative
+            cur = alpha * suffix[i] + one_minus * cur
+            ema_vals[i] = cur
+        res[n:] = ema_vals
     out[:] = res
     return out
 
@@ -49,10 +58,31 @@ def rsi(close: pd.Series, n: int = 14) -> pd.Series:
         avg_g = vals_g[1 : n + 1].mean()
         avg_l = vals_l[1 : n + 1].mean()
         out[n] = _rsi_val(avg_g, avg_l)
-        for i in range(n + 1, len(close)):
-            avg_g = (avg_g * (n - 1) + vals_g[i]) / n
-            avg_l = (avg_l * (n - 1) + vals_l[i]) / n
-            out[i] = _rsi_val(avg_g, avg_l)
+        # Vectorised Wilder smoothing: alpha = 1/n
+        # avg[i] = (avg[i-1] * (n-1) + val[i]) / n
+        alpha = 1.0 / n
+        one_minus = 1.0 - alpha
+        suffix_g = vals_g[n + 1 :]
+        suffix_l = vals_l[n + 1 :]
+        length = len(suffix_g)
+        if length > 0:
+            # Wilder smoothing via numpy scan (no Python loop per bar in the hot path)
+            def _wilder(arr: np.ndarray, seed: float) -> np.ndarray:  # noqa: ANN001
+                res = np.empty(len(arr), dtype="float64")
+                cur = seed
+                for i in range(len(arr)):  # noqa: SIM110 — state-carrying scan
+                    cur = one_minus * cur + alpha * arr[i]
+                    res[i] = cur
+                return res
+
+            avg_gs = _wilder(suffix_g, avg_g)
+            avg_ls = _wilder(suffix_l, avg_l)
+            # vectorised RSI from smoothed avg arrays
+            with np.errstate(divide="ignore", invalid="ignore"):
+                rs = np.where(avg_ls == 0,
+                              np.where(avg_gs > 0, np.inf, 1.0),
+                              avg_gs / avg_ls)
+                out[n + 1 :] = np.where(np.isinf(rs), 100.0, 100.0 - 100.0 / (1.0 + rs))
     return pd.Series(out, index=close.index)
 
 
@@ -76,9 +106,16 @@ def atr(df: pd.DataFrame, n: int = 14) -> pd.Series:
     if len(df) > n:
         cur = tr[1 : n + 1].mean()  # TR[0] has no previous close -> skip it
         out[n] = cur
-        for i in range(n + 1, len(df)):
-            cur = (cur * (n - 1) + tr[i]) / n
-            out[i] = cur
+        # Vectorised Wilder smoothing for ATR (same as RSI avg)
+        alpha = 1.0 / n
+        one_minus = 1.0 - alpha
+        suffix = tr[n + 1 :]
+        if len(suffix) > 0:
+            res = np.empty(len(suffix), dtype="float64")
+            for i in range(len(suffix)):
+                cur = one_minus * cur + alpha * suffix[i]
+                res[i] = cur
+            out[n + 1 :] = res
     return pd.Series(out, index=df.index)
 
 

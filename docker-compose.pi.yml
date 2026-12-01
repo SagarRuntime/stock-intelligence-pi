@@ -1,7 +1,9 @@
-# Raspberry Pi stack — lean collector (~800 MB RAM).
+# Raspberry Pi 4 (8 GB) — lean always-on stack.
+# Pi does EVERYTHING except LLM/OCR/PDF/embeddings (those run on Tower).
+# NO Streamlit on Pi — dashboard runs on Tower connecting to Pi's PostgreSQL directly.
+#
 # Usage:  docker compose -f docker-compose.pi.yml --env-file .env up -d
-# Start via scripts/pi/deploy_pi.sh — it verifies the USB HDD is mounted FIRST.
-# NO Streamlit, NO heavy analysis on the Pi.  Tower connects to Pi's PostgreSQL directly over LAN.
+# Setup:  curl -fsSL https://raw.githubusercontent.com/SagarRuntime/stock-intelligence-pi/main/scripts/setup_pi.sh | bash
 name: stockintel
 
 x-app: &app
@@ -23,7 +25,7 @@ x-app: &app
       bind: {create_host_path: false}
   logging: &logging
     driver: json-file
-    options: {max-size: "10m", max-file: "3"}   # logs on SD card must not grow without bound
+    options: {max-size: "10m", max-file: "3"}
   networks: [internal]
 
 services:
@@ -46,11 +48,11 @@ services:
         source: ${SIP_HOST_DATA_ROOT:-/mnt/stockdata}/postgres
         target: /var/lib/postgresql/data
         bind: {create_host_path: false}
-      - ./docker/postgres/pg-${SIP_PI_RAM_PROFILE:-4gb}.conf:/etc/postgresql/pg.conf:ro
+      - ./docker/postgres/pg-${SIP_PI_RAM_PROFILE:-8gb}.conf:/etc/postgresql/pg.conf:ro
       - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
-    # Expose PostgreSQL on the LAN so the Tower can connect directly for heavy reads/writes.
-    # SIP_PI_LAN_IP defaults to 0.0.0.0 (all interfaces); set to the Pi's LAN IP to restrict.
+    # Expose PostgreSQL on the LAN so the Tower dashboard/worker can connect directly.
+    # SIP_PI_LAN_IP defaults to 0.0.0.0 (all interfaces); set to Pi's LAN IP to restrict.
     ports:
       - "${SIP_PI_LAN_IP:-0.0.0.0}:${SIP_PI_DB_PORT:-5432}:5432"
     healthcheck:
@@ -63,7 +65,8 @@ services:
     logging: *logging
     networks: [internal]
 
-  # Run migrations separately: docker compose -f docker-compose.pi.yml --env-file .env run --rm migrate
+  # Run migrations separately:
+  #   docker compose -f docker-compose.pi.yml --env-file .env run --rm migrate
   migrate:
     <<: *app
     restart: "no"
@@ -87,20 +90,30 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    logging: *logging
 
-  # Pi worker: data COLLECTION only (prices, news, bhavcopy, instrument sync, notifications).
-  # Heavy analysis (indicators, S/R, LLM, fundamentals) runs on the Tower.
+  # Pi worker: ALL collection + ALL analysis (indicators, S/R zones, alerts, fundamentals,
+  # sector snapshots, news, announcements, notifications, data quality, performance).
+  # Tower only handles: llm_extraction, pdf_extraction, ocr, embedding_generation,
+  #                     document_download, customer_supplier_extraction.
   pi-worker:
     <<: *app
     command: ["python", "-m", "workers.pi_worker.main"]
     environment:
       <<: *app-env
       SIP_WORKER_QUEUE: pi
-      SIP_WORKER_JOBS: instrument_sync,historical_price_download,bhavcopy_ingest,news_fetch,announcement_sync,notify_pending,maintenance
-    stop_grace_period: 45s                 # lets in-flight jobs finish / be released cleanly
+      SIP_WORKER_JOBS: >-
+        instrument_sync,historical_price_download,bhavcopy_ingest,
+        support_calculation,indicator_calculation,
+        financial_result_sync,shareholding_sync,dividend_sync,
+        screener_excel_sync,sector_update,
+        news_fetch,announcement_sync,
+        notify_pending,maintenance,data_quality_scan,
+        trigger_performance_update,backtest,demo_intelligence_sync
+    stop_grace_period: 45s
     depends_on:
       migrate: {condition: service_completed_successfully}
-    # memory limit removed: Pi 4 kernel may not support cgroup memory accounting
+    logging: *logging
 
 networks:
   internal:

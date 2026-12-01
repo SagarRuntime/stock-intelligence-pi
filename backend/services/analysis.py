@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
+from functools import lru_cache
 from typing import Any
 
 import pandas as pd
@@ -21,6 +22,45 @@ from common.market_calendar import MarketCalendar
 from common.timeutil import IST, utcnow
 
 log = logging.getLogger("sip.analysis")
+
+
+@lru_cache(maxsize=1)
+def _cached_indicator_config(cfg_json: str):
+    """Cache the parsed IndicatorConfig so repeated analysis calls don't re-parse YAML.
+    Key is the JSON-serialised config (stable across calls within one process lifetime).
+    """
+    import json
+
+    from common.config import IndicatorConfig
+    return IndicatorConfig(**json.loads(cfg_json))
+
+
+def batch_analyse(
+    s: Session,
+    instrument_ids: list[int],
+    cfg: AppConfig,
+    calendar: MarketCalendar,
+    bench: pd.Series | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Analyse multiple instruments in one call, reusing the benchmark series.
+
+    Returns a summary dict: {ok, skipped, errors, total}.
+    Used by the Pi worker after EOD download to run all analysis in one pass.
+    """
+    now = now or utcnow()
+    ok = skipped = errors = 0
+    for iid in instrument_ids:
+        try:
+            result = analyse_instrument(s, iid, cfg, calendar, bench, now)
+            if result.get("status") == "ok":
+                ok += 1
+            else:
+                skipped += 1
+        except Exception as exc:
+            log.warning("batch_analyse: instrument %s failed: %s", iid, exc)
+            errors += 1
+    return {"ok": ok, "skipped": skipped, "errors": errors, "total": len(instrument_ids)}
 
 LOOKBACK_BARS = 700
 

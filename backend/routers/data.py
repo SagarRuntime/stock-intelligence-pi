@@ -177,6 +177,10 @@ def scanner(
     db: Session = Depends(get_db),
     _: Principal = Depends(viewer),
 ) -> list[dict]:
+    # Dashboard hint: wrap this endpoint with @st.cache_data(ttl=300) on the Streamlit side
+    # to avoid hammering the Pi API on every rerun. The CTE (lastz/px) is the hot path —
+    # ensure indexes: sr_zones(instrument_id, calc_date), candles(instrument_id, timeframe, ts DESC),
+    # indicators_daily(instrument_id, trade_date DESC) are present (created by migrations).
     where = ["i.listing_status='LISTED'", "z.kind='SUPPORT'"]
     p: dict = {"md": max_distance_pct, "ms": min_strength, "l": limit}
     if max_rsi is not None:

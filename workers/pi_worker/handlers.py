@@ -138,6 +138,8 @@ def build_handlers(engine: Engine, settings: Settings, cfg: AppConfig, calendar:
         "data_quality_scan": data_quality_scan,
         "notify_pending": notify_pending,
         "maintenance": maintenance,
+        # Analysis aliases — Pi does ALL analysis; Tower only does LLM/OCR/PDF/embeddings.
+        "bhavcopy_ingest": historical_price_download,
     }}
 
 
