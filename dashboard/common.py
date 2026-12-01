@@ -15,6 +15,31 @@ IST = ZoneInfo("Asia/Kolkata")
 DISCLAIMER = "Research tool only — scores and alerts are NOT investment advice."
 API_URL = os.environ.get("SIP_API_BASE_URL", "http://backend:8000")
 
+# Tower dashboard: direct PostgreSQL connection for heavy queries (scanner, charts).
+# Set SIP_DATABASE_URL in .env.tower to enable; falls back to API-only mode.
+_db_engine = None
+
+
+def get_db_engine():
+    """Return a SQLAlchemy engine for direct DB access (Tower dashboard only).
+
+    When running on the Tower, SIP_DATABASE_URL points to the Pi's PostgreSQL over LAN.
+    This avoids the API bottleneck for large data reads (scanner, bulk candles, etc.).
+    Returns None when running on the Pi (API-only mode).
+    """
+    global _db_engine
+    if _db_engine is not None:
+        return _db_engine
+    url = os.environ.get("SIP_DATABASE_URL", "").strip()
+    if not url:
+        return None
+    try:
+        from sqlalchemy import create_engine
+        _db_engine = create_engine(url, pool_size=3, max_overflow=2, pool_pre_ping=True)
+        return _db_engine
+    except Exception:
+        return None
+
 
 def client() -> ApiClient:
     """Return the shared API client. Always available (auto-connected in app.py)."""

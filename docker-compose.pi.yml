@@ -1,5 +1,7 @@
-# Raspberry Pi stack.  Usage:  docker compose -f docker-compose.pi.yml --env-file .env up -d
-# Start via scripts/pi/deploy_pi.sh - it verifies the USB HDD is mounted FIRST.
+# Raspberry Pi stack — lean collector (~800 MB RAM).
+# Usage:  docker compose -f docker-compose.pi.yml --env-file .env up -d
+# Start via scripts/pi/deploy_pi.sh — it verifies the USB HDD is mounted FIRST.
+# NO Streamlit, NO heavy analysis on the Pi.  Tower connects to Pi's PostgreSQL directly over LAN.
 name: stockintel
 
 x-app: &app
@@ -13,8 +15,8 @@ x-app: &app
     SIP_CONFIG_DIR: /app/config
     SIP_API_BASE_URL: http://backend:8000
   volumes:
-    # create_host_path:false => if the HDD is not mounted the container FAILS instead of Docker silently
-    # creating an empty directory on the microSD card.
+    # create_host_path:false => if the HDD is not mounted the container FAILS instead of Docker
+    # silently creating an empty directory on the microSD card.
     - type: bind
       source: ${SIP_HOST_DATA_ROOT:-/mnt/stockdata}
       target: /data
@@ -47,7 +49,10 @@ services:
       - ./docker/postgres/pg-${SIP_PI_RAM_PROFILE:-4gb}.conf:/etc/postgresql/pg.conf:ro
       - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
-    # NO "ports:" section: PostgreSQL is reachable only from the internal network.
+    # Expose PostgreSQL on the LAN so the Tower can connect directly for heavy reads/writes.
+    # SIP_PI_LAN_IP defaults to 0.0.0.0 (all interfaces); set to the Pi's LAN IP to restrict.
+    ports:
+      - "${SIP_PI_LAN_IP:-0.0.0.0}:${SIP_PI_DB_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB}"]
       interval: 15s
@@ -58,6 +63,7 @@ services:
     logging: *logging
     networks: [internal]
 
+  # Run migrations separately: docker compose -f docker-compose.pi.yml --env-file .env run --rm migrate
   migrate:
     <<: *app
     restart: "no"
@@ -82,23 +88,15 @@ services:
       retries: 5
       start_period: 20s
 
-  dashboard:
-    <<: *app
-    command: ["streamlit", "run", "dashboard/app.py", "--server.port=8501", "--server.address=0.0.0.0",
-              "--server.headless=true", "--browser.gatherUsageStats=false", "--server.enableXsrfProtection=true"]
-    ports:
-      - "${SIP_BIND_ADDR:-0.0.0.0}:${SIP_DASHBOARD_PORT:-8501}:8501"
-    depends_on:
-      backend: {condition: service_healthy}
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-
+  # Pi worker: data COLLECTION only (prices, news, bhavcopy, instrument sync, notifications).
+  # Heavy analysis (indicators, S/R, LLM, fundamentals) runs on the Tower.
   pi-worker:
     <<: *app
     command: ["python", "-m", "workers.pi_worker.main"]
+    environment:
+      <<: *app-env
+      SIP_WORKER_QUEUE: pi
+      SIP_WORKER_JOBS: instrument_sync,historical_price_download,bhavcopy_ingest,news_fetch,announcement_sync,notify_pending,maintenance
     stop_grace_period: 45s                 # lets in-flight jobs finish / be released cleanly
     depends_on:
       migrate: {condition: service_completed_successfully}

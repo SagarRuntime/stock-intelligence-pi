@@ -36,98 +36,179 @@ document processing jobs.
 
 ## Quick deploy
 
-### 🍓 Raspberry Pi (production server)
+### 🍓 Raspberry Pi (lean collector — always on)
 
 ```bash
 # SSH into your Pi, then:
-curl -fsSL https://raw.githubusercontent.com/SagarRuntime/stock-intelligence-pi/main/scripts/deploy_rpi.sh | bash
-```
-
-Or manually:
-```bash
 git clone https://github.com/SagarRuntime/stock-intelligence-pi.git
 cd stock-intelligence-pi
-chmod +x scripts/deploy_rpi.sh
-./scripts/deploy_rpi.sh
+cp .env.example .env && chmod 600 .env
+nano .env   # set passwords, SIP_PROVIDER, Telegram token
+
+# Run migrations once, then start the lean Pi stack
+docker compose -f docker-compose.pi.yml --env-file .env run --rm migrate
+docker compose -f docker-compose.pi.yml --env-file .env up -d
+
+# Enable PostgreSQL LAN access for the Tower
+chmod +x scripts/pi/configure_pg_lan.sh
+./scripts/pi/configure_pg_lan.sh
 ```
 
-### 🪟 Windows (development or standalone server)
+The Pi runs: **PostgreSQL + FastAPI + Pi Worker + Telegram alerts**.
+No Streamlit, no heavy analysis — keeps RAM under ~800 MB.
+
+### 🪟 Windows Tower (dashboard + analysis — when on)
 
 ```powershell
-git clone https://github.com/SagarRuntime/stock-intelligence-pi.git
-cd stock-intelligence-pi
-.\scripts\deploy_windows.ps1              # localhost only
-.\scripts\deploy_windows.ps1 -LanAccess  # accessible from other devices on LAN
+# One-command deploy (run as Administrator):
+.\scripts\deploy_tower_windows.ps1 `
+    -PiIp       192.168.0.206 `
+    -DbPassword "your_sip_app_password" `
+    -WorkerToken "sip_xxxxxxxxxxxx"
+
+# Dashboard opens at: http://localhost:8501
 ```
 
-### 🍎 macOS / 🐧 Linux (development or standalone server)
+### 🐧 Linux Tower
 
 ```bash
-git clone https://github.com/SagarRuntime/stock-intelligence-pi.git
-cd stock-intelligence-pi
-chmod +x scripts/deploy_mac_linux.sh
-./scripts/deploy_mac_linux.sh             # localhost only
-./scripts/deploy_mac_linux.sh --lan       # accessible from other devices on LAN
+cp .env.tower.example .env.tower && chmod 600 .env.tower
+nano .env.tower   # set SIP_PI_IP, SIP_DATABASE_URL, SIP_WORKER_API_TOKEN
+docker compose -f docker-compose.tower.yml --env-file .env.tower up -d --build
+# Dashboard: http://localhost:8501
 ```
 
-After any deploy, open **http://127.0.0.1:8501** (or the LAN IP shown) and sign in as `admin`.
-The password is printed once and saved in `.env`.
+### 🪟 Windows / 🍎 macOS / 🐧 Linux (standalone — Pi + Tower on same machine)
+
+```powershell
+# Windows
+.\scripts\deploy_windows.ps1              # localhost only
+.\scripts\deploy_windows.ps1 -LanAccess  # accessible from LAN
+```
+
+```bash
+# macOS / Linux
+chmod +x scripts/deploy_mac_linux.sh
+./scripts/deploy_mac_linux.sh             # localhost only
+./scripts/deploy_mac_linux.sh --lan       # accessible from LAN
+```
 
 ---
 
-## PC ↔ Raspberry Pi communication
+## Architecture: Pi (lean collector) + Tower (heavy analysis + dashboard)
+
+### What runs where
+
+| Component | Pi (always on, ~800 MB RAM) | Tower (when on, GPU) |
+|---|---|---|
+| PostgreSQL | ✅ data store | — reads/writes Pi's DB over LAN |
+| FastAPI backend | ✅ lightweight API (:8000) | — calls Pi's API |
+| Pi Worker | ✅ prices, news, bhavcopy, alerts | — |
+| Telegram alerts | ✅ always | — |
+| Streamlit dashboard | ❌ removed from Pi | ✅ (:8501) |
+| Analysis worker | ❌ too heavy for Pi | ✅ indicators, S/R, LLM |
+| Ollama LLM | ❌ | ✅ on Tower host |
+
+### Network diagram
 
 ```
-Your PC / Phone
-      │
-      │  http://<PI_LAN_IP>:8501   (dashboard)
-      ▼
-┌─────────────────────────────────────┐
-│  Raspberry Pi 4  (always on)        │
-│  192.168.1.10 (example)             │
-│                                     │
-│  PostgreSQL  ←  FastAPI (:8000)     │
-│                    ↑                │
-│              Pi Worker              │
-└─────────────────────────────────────┘
-         ↑  outbound polling only
-         │  (Pi never calls Tower)
-┌─────────────────────────────────────┐
-│  Tower PC  (optional, GPU)          │
-│  Tower Worker → polls Pi API        │
-└─────────────────────────────────────┘
+Your Phone / Browser
+        │
+        │  http://<TOWER_LAN_IP>:8501   (Streamlit dashboard)
+        ▼
+┌──────────────────────────────────────────────────────┐
+│  Tower PC  (Windows/Linux, GPU, when on)             │
+│  192.168.0.100 (example)                             │
+│                                                      │
+│  Streamlit dashboard ──────────────────────────────► │──► Pi API :8000
+│  Tower Worker ─────────────────────────────────────► │──► Pi PostgreSQL :5432 (direct, LAN)
+│  Ollama (host) :11434                                │
+└──────────────────────────────────────────────────────┘
+        │  Tower always calls Pi.  Pi never calls Tower.
+        ▼
+┌──────────────────────────────────────────────────────┐
+│  Raspberry Pi 4  (always on, lean ~800 MB RAM)       │
+│  192.168.0.206 (example)                             │
+│                                                      │
+│  PostgreSQL :5432 ◄── exposed on LAN (password auth) │
+│  FastAPI    :8000 ◄── exposed on LAN                 │
+│  Pi Worker        ── prices, news, bhavcopy, alerts  │
+└──────────────────────────────────────────────────────┘
 ```
 
-**The Tower always calls the Pi. The Pi never calls the Tower.**
-If the Tower is off, the Pi continues normally.
+### When Tower is off
+- Pi continues collecting prices, news, bhavcopy every day
+- Telegram alerts still fire
+- Analysis jobs (indicators, S/R, LLM) accumulate in the queue
+- When Tower comes back online it automatically picks up pending jobs
 
-### Set up the Tower worker
+### How they communicate
+- **Dashboard → Pi API**: lightweight calls (auth, enqueue jobs, health)
+- **Dashboard → Pi PostgreSQL**: direct LAN connection for heavy reads (scanner, charts)
+- **Tower Worker → Pi PostgreSQL**: direct LAN for bulk analysis reads/writes
+- **Tower Worker → Pi API**: heartbeat + job queue polling every 3 seconds
 
-**Step 1 — Get a worker token (on the Pi):**
+---
+
+## Pi setup
+
 ```bash
-# Replace <ADMIN_TOKEN> with the token from login
-curl -X POST "http://192.168.1.10:8000/api/auth/tokens?name=tower" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>"
-# Save the returned token — shown only once
+# SSH into your Pi, then:
+git clone https://github.com/SagarRuntime/stock-intelligence-pi.git
+cd stock-intelligence-pi
+cp .env.example .env && chmod 600 .env
+nano .env   # set passwords, provider, Telegram token
+
+# Run migrations, then start lean Pi stack (no Streamlit, no heavy analysis)
+docker compose -f docker-compose.pi.yml --env-file .env run --rm migrate
+docker compose -f docker-compose.pi.yml --env-file .env up -d
+
+# Enable PostgreSQL LAN access for Tower
+chmod +x scripts/pi/configure_pg_lan.sh
+./scripts/pi/configure_pg_lan.sh
+# → prints the SIP_DATABASE_URL to paste into Tower's .env.tower
 ```
 
-**Step 2 — Deploy on Windows Tower:**
+---
+
+## Tower setup (Windows)
+
 ```powershell
-.\scripts\tower\install_tower_windows.ps1 `
-  -PiApiUrl "http://192.168.1.10:8000" `
-  -WorkerToken "sip_xxxxxxxxxxxx"
+# Step 1 — Get a worker API token (run on Pi or from any machine that can reach the Pi)
+curl -X POST "http://192.168.0.206:8000/api/auth/tokens?name=tower" `
+     -H "Authorization: Bearer <ADMIN_TOKEN>"
+# Save the returned token — shown only once
+
+# Step 2 — One-command Tower deploy
+git clone https://github.com/SagarRuntime/stock-intelligence-pi.git
+cd stock-intelligence-pi
+.\scripts\deploy_tower_windows.ps1 `
+    -PiIp       192.168.0.206 `
+    -DbPassword "your_sip_app_password" `
+    -WorkerToken "sip_xxxxxxxxxxxx"
+
+# Step 3 — Open dashboard
+# http://localhost:8501   (or http://<TOWER_LAN_IP>:8501 from other devices)
 ```
 
-**Step 3 — Deploy on Linux Tower:**
+The script:
+1. Checks Docker Desktop + WSL2 + NVIDIA GPU
+2. Tests direct PostgreSQL connection to Pi
+3. Creates `.env.tower` with all settings
+4. Installs Ollama + pulls `llama3.1:8b` + `nomic-embed-text`
+5. Starts `dashboard` + `tower-worker` containers
+6. Registers a Windows Scheduled Task for auto-start at boot
+
+## Tower setup (Linux)
+
 ```bash
-SIP_PI_API_URL=http://192.168.1.10:8000 \
-SIP_WORKER_API_TOKEN=sip_xxxxxxxxxxxx \
-./scripts/tower/install_tower_linux.sh
-```
+git clone https://github.com/SagarRuntime/stock-intelligence-pi.git
+cd stock-intelligence-pi
+cp .env.tower.example .env.tower && chmod 600 .env.tower
+nano .env.tower   # set SIP_PI_IP, SIP_DATABASE_URL, SIP_WORKER_API_TOKEN
 
-**Step 4 — Verify:**
-Open the Pi dashboard → System Health → Workers.
-The tower should appear as **online**.
+docker compose -f docker-compose.tower.yml --env-file .env.tower up -d --build
+```
 
 > 📖 Full guide: [docs/TOWER_SETUP.md](docs/TOWER_SETUP.md)
 
@@ -201,11 +282,12 @@ stock-intelligence-pi/
 ├── workers/
 │   ├── runner.py           Generic job runner (lease, renew, graceful shutdown)
 │   ├── pi_worker/
-│   │   ├── handlers.py     instrument_sync, historical_price_download, support_calculation...
+│   │   ├── handlers.py     instrument_sync, historical_price_download, bhavcopy, news...
 │   │   ├── scheduler.py    APScheduler (enqueues jobs; never runs them directly)
-│   │   └── main.py         Pi worker entrypoint
+│   │   └── main.py         Pi worker entrypoint (SIP_WORKER_JOBS filtering)
 │   └── tower_worker/
-│       └── main.py         Tower worker (Phase 1: heartbeat + GPU detection)
+│       ├── handlers.py     support_calculation, indicator, sector, LLM, fundamentals...
+│       └── main.py         Tower worker (direct DB + JobRunner)
 │
 ├── providers/
 │   ├── base.py             Interface + HTTP plumbing (rate limit, retry, audit)
@@ -215,12 +297,19 @@ stock-intelligence-pi/
 │   └── factory.py          Builds the right provider from settings
 │
 ├── scripts/
-│   ├── deploy_windows.ps1  One-command Windows deploy
-│   ├── deploy_mac_linux.sh One-command macOS/Linux deploy
-│   ├── deploy_rpi.sh       One-command Raspberry Pi deploy
-│   ├── pi/                 HDD setup, health check, update, install Docker
-│   ├── tower/              Tower install (Linux + Windows PS1), GPU check, health
-│   └── backup/             backup_database.sh, restore_database.sh
+│   ├── deploy_windows.ps1          One-command Windows standalone deploy
+│   ├── deploy_tower_windows.ps1    One-command Tower deploy (wraps setup_tower_windows.ps1)
+│   ├── deploy_mac_linux.sh         One-command macOS/Linux deploy
+│   ├── deploy_rpi.sh               One-command Raspberry Pi deploy
+│   ├── pi/
+│   │   ├── configure_pg_lan.sh     Enable PostgreSQL LAN access for Tower
+│   │   ├── deploy_pi.sh            Pi deploy (verifies HDD mounted first)
+│   │   └── ...                     HDD setup, health check, update, install Docker
+│   ├── tower/
+│   │   ├── setup_tower_windows.ps1 Full Windows Tower setup (Docker+Ollama+models+task)
+│   │   ├── install_tower_linux.sh  Linux Tower install
+│   │   └── ...                     GPU check, health, update
+│   └── backup/                     backup_database.sh, restore_database.sh
 │
 ├── docker/
 │   ├── Dockerfile          Single image for backend + dashboard + pi-worker
@@ -247,9 +336,10 @@ stock-intelligence-pi/
 │   ├── TOWER_SETUP.md      PC ↔ Pi communication guide
 │   └── VERIFICATION.md     Honest test coverage statement
 │
-├── docker-compose.pi.yml   Pi stack (postgres, migrate, backend, dashboard, pi-worker)
-├── docker-compose.tower.yml Tower worker stack
-├── .env.example            Environment template (copy to .env, never commit .env)
+├── docker-compose.pi.yml   Pi stack (postgres, backend, pi-worker) — NO Streamlit
+├── docker-compose.tower.yml Tower stack (dashboard, tower-worker, optional ollama)
+├── .env.example            Pi environment template (copy to .env, never commit .env)
+├── .env.tower.example      Tower environment template (copy to .env.tower)
 ├── requirements.txt        Runtime dependencies
 ├── requirements-dev.txt    Dev + test dependencies
 ├── pyproject.toml          pytest + ruff config
