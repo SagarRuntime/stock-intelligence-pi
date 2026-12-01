@@ -1,192 +1,234 @@
-# Stock Intelligence Pi — Tower PC one-command setup (Windows 11).
+# ============================================================
+# Stock Intelligence Pi - Tower PC Setup (Windows)
+# ============================================================
 # Run in PowerShell as Administrator:
-#   irm https://raw.githubusercontent.com/SagarRuntime/stock-intelligence-pi/main/scripts/setup_tower_windows.ps1 | iex
+#   cd F:\work\wchat\stock\stock-intelligence-pi
+#   .\scripts\setup_tower_windows.ps1
 #
-# What this does:
-#   1. Check Docker Desktop is running
-#   2. Check NVIDIA GPU
-#   3. Clone/update repo
-#   4. Prompt for Pi IP, DB password, worker token
-#   5. Create .env.tower
-#   6. Install Ollama via winget
-#   7. Pull llama3.1:8b + nomic-embed-text
-#   8. docker compose up tower stack
-#   9. Register Scheduled Task (auto-start on login)
-#  10. Open browser to http://localhost:8501
+# Parameters (optional - script will prompt if not provided):
+#   -PiIp        Pi's LAN IP (e.g. 192.168.0.206)
+#   -DbPassword  SIP_APP_PASSWORD from Pi's .env
+#   -WorkerToken sip_xxx token from Pi API
+# ============================================================
 
-[CmdletBinding()]
 param(
     [string]$PiIp        = "",
     [string]$DbPassword  = "",
     [string]$WorkerToken = "",
-    [string]$InstallDir  = "$env:USERPROFILE\stock-intelligence-pi"
+    [string]$InstallDir  = "C:\stock-intelligence-pi"
 )
 
 $ErrorActionPreference = "Stop"
-$RepoUrl = "https://github.com/SagarRuntime/stock-intelligence-pi.git"
 
-function Write-Step  { param($n,$msg) Write-Host "`n[$n/10] $msg" -ForegroundColor Cyan }
-function Write-Ok    { param($msg)    Write-Host "  [OK]  $msg"   -ForegroundColor Green }
-function Write-Warn  { param($msg)    Write-Host "  [WARN] $msg"  -ForegroundColor Yellow }
-function Write-Fail  { param($msg)    Write-Host "  [FAIL] $msg"  -ForegroundColor Red; exit 1 }
+function Write-Ok($msg)   { Write-Host "[OK]   $msg" -ForegroundColor Green }
+function Write-Info($msg) { Write-Host "[..]   $msg" -ForegroundColor Cyan }
+function Write-Warn($msg) { Write-Host "[WARN] $msg" -ForegroundColor Yellow }
+function Write-Fail($msg) { Write-Host "[FAIL] $msg" -ForegroundColor Red; exit 1 }
 
-Write-Host "`n╔══════════════════════════════════════════════════════════╗" -ForegroundColor Green
-Write-Host "║      Stock Intelligence Pi — Tower Setup                 ║" -ForegroundColor Green
-Write-Host "╚══════════════════════════════════════════════════════════╝`n" -ForegroundColor Green
+Write-Host ""
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host "  Stock Intelligence Pi - Tower Setup" -ForegroundColor Cyan
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host ""
 
-# ── 1. Check Docker Desktop ───────────────────────────────────────────────────
-Write-Step 1 "Checking Docker Desktop..."
+# ------------------------------------------------------------------
+# 1. Check Docker Desktop
+# ------------------------------------------------------------------
+Write-Info "Checking Docker Desktop..."
 try {
-    $dockerVer = docker version --format "{{.Server.Version}}" 2>$null
-    if (-not $dockerVer) { throw "Docker not responding" }
-    Write-Ok "Docker $dockerVer"
+    $null = docker info 2>&1
+    Write-Ok "Docker is running"
 } catch {
-    Write-Fail "Docker Desktop is not running. Start Docker Desktop and re-run this script."
+    Write-Fail "Docker Desktop is not running. Start Docker Desktop first, then re-run this script."
 }
 
-# ── 2. Check NVIDIA GPU ───────────────────────────────────────────────────────
-Write-Step 2 "Checking NVIDIA GPU..."
+# ------------------------------------------------------------------
+# 2. Check NVIDIA GPU
+# ------------------------------------------------------------------
+Write-Info "Checking NVIDIA GPU..."
 $hasGpu = $false
 try {
-    $gpuInfo = nvidia-smi --query-gpu=name --format=csv,noheader 2>$null
-    if ($gpuInfo) {
-        Write-Ok "GPU: $($gpuInfo.Trim())"
+    $gpuInfo = nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        Write-Ok "GPU found: $gpuInfo"
         $hasGpu = $true
     }
-} catch {}
-if (-not $hasGpu) {
-    Write-Warn "No NVIDIA GPU detected. Tower worker will run without GPU acceleration."
+} catch {
+    Write-Warn "nvidia-smi not found - tower worker will run CPU-only (no GPU acceleration)"
 }
 
-# ── 3. Clone / update repo ────────────────────────────────────────────────────
-Write-Step 3 "Setting up repository at $InstallDir..."
-if (Test-Path "$InstallDir\.git") {
-    Write-Warn "Repo exists — pulling latest..."
-    git -C $InstallDir pull --ff-only
-} else {
-    git clone $RepoUrl $InstallDir
-}
-Set-Location $InstallDir
-Write-Ok "Repository ready"
+# ------------------------------------------------------------------
+# 3. Get repo (already cloned - just update)
+# ------------------------------------------------------------------
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RepoRoot  = Split-Path -Parent $ScriptDir
 
-# ── 4. Prompt for connection details ──────────────────────────────────────────
-Write-Step 4 "Configuring Pi connection..."
+Write-Info "Using repo at: $RepoRoot"
+Set-Location $RepoRoot
+
+# ------------------------------------------------------------------
+# 4. Collect Pi connection details
+# ------------------------------------------------------------------
+Write-Host ""
+Write-Host "Pi Connection Details" -ForegroundColor Yellow
+Write-Host "---------------------" -ForegroundColor Yellow
 
 if (-not $PiIp) {
-    $PiIp = Read-Host "  Enter Pi IP address (e.g. 192.168.0.206)"
+    $PiIp = Read-Host "  Pi IP address (e.g. 192.168.0.206)"
 }
-if (-not $PiIp) { Write-Fail "Pi IP is required." }
+if (-not $PiIp) { Write-Fail "Pi IP is required" }
 
 if (-not $DbPassword) {
-    $DbPassword = Read-Host "  Enter Pi DB password (SIP_APP_PASSWORD from Pi's .env)"
+    Write-Host "  DB password = SIP_APP_PASSWORD from Pi's .env file"
+    $DbPassword = Read-Host "  Pi database password (SIP_APP_PASSWORD)"
 }
-if (-not $DbPassword) { Write-Fail "DB password is required." }
+if (-not $DbPassword) { Write-Fail "Database password is required" }
 
 if (-not $WorkerToken) {
-    Write-Host "  Worker token (from Pi API — press Enter to skip for now):" -ForegroundColor Yellow
-    Write-Host "    Create with: curl -X POST http://${PiIp}:8000/api/auth/tokens?name=tower -H 'Authorization: Bearer <ADMIN_TOKEN>'" -ForegroundColor DarkGray
-    $WorkerToken = Read-Host "  Worker token"
-    if (-not $WorkerToken) { $WorkerToken = "sip_CHANGE_ME" }
+    Write-Host ""
+    Write-Host "  To get a worker token, run on the Pi:" -ForegroundColor Gray
+    Write-Host "    ADMIN_PW=`$(grep '^SIP_ADMIN_PASSWORD=' .env | cut -d= -f2)" -ForegroundColor Gray
+    Write-Host "    TOKEN=`$(curl -s -X POST http://localhost:8000/api/auth/login -H 'Content-Type: application/json' -d `"{`"username`":`"admin`",`"password`":`"`$ADMIN_PW`"`}" | python3 -c `"import sys,json; print(json.load(sys.stdin)['token'])`")" -ForegroundColor Gray
+    Write-Host "    curl -s -X POST `"http://localhost:8000/api/auth/tokens?name=tower`" -H `"Authorization: Bearer `$TOKEN`"" -ForegroundColor Gray
+    Write-Host ""
+    $WorkerToken = Read-Host "  Worker token (sip_xxx) - press Enter to skip for now"
 }
 
-Write-Ok "Pi: $PiIp | DB password set | Token: $($WorkerToken.Substring(0, [Math]::Min(8,$WorkerToken.Length)))..."
+# ------------------------------------------------------------------
+# 5. Test Pi connectivity
+# ------------------------------------------------------------------
+Write-Info "Testing connection to Pi at $PiIp..."
+try {
+    $health = Invoke-WebRequest -UseBasicParsing -Uri "http://${PiIp}:8000/api/health" -TimeoutSec 5
+    Write-Ok "Pi API reachable: $($health.Content)"
+} catch {
+    Write-Warn "Pi API not reachable right now (Pi may still be setting up). Continuing anyway."
+}
 
-# ── 5. Create .env.tower ──────────────────────────────────────────────────────
-Write-Step 5 "Creating .env.tower..."
+# ------------------------------------------------------------------
+# 6. Create .env.tower
+# ------------------------------------------------------------------
+Write-Info "Creating .env.tower..."
+
 $envContent = @"
-# Stock Intelligence Pi — Tower environment (auto-generated by setup_tower_windows.ps1)
-# NEVER commit this file.
-
+# Stock Intelligence Pi - Tower PC environment
 # Pi connection
 SIP_PI_IP=$PiIp
 SIP_API_BASE_URL=http://${PiIp}:8000
 SIP_WORKER_API_TOKEN=$WorkerToken
 
-# Direct DB connection (Tower reads Pi's PostgreSQL over LAN)
+# Direct DB connection to Pi's PostgreSQL
 SIP_DATABASE_URL=postgresql+psycopg://sip_app:${DbPassword}@${PiIp}:5432/stockintel
 
-# Tower worker (LLM/OCR/PDF only — Pi does all analysis)
-SIP_WORKER_NAME=tower
+# Tower worker settings
 SIP_WORKER_CONCURRENCY=4
 SIP_WORKER_QUEUE=tower
 SIP_LOCAL_ACCESS=true
+SIP_ENV=production
 SIP_LOG_LEVEL=INFO
 
-# Ollama (runs on Tower host, not in Docker)
+# Ollama (runs on Tower host)
 OLLAMA_BASE_URL=http://host.docker.internal:11434
 OLLAMA_MODEL=llama3.1:8b
 OLLAMA_EMBED_MODEL=nomic-embed-text
 "@
-$envContent | Set-Content -Path ".env.tower" -Encoding UTF8
+
+$envContent | Out-File -FilePath ".env.tower" -Encoding ascii
+icacls ".env.tower" /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
 Write-Ok ".env.tower created"
 
-# ── 6. Install Ollama ─────────────────────────────────────────────────────────
-Write-Step 6 "Installing Ollama..."
-if (Get-Command ollama -ErrorAction SilentlyContinue) {
-    Write-Ok "Ollama already installed: $(ollama --version 2>$null)"
-} else {
+# ------------------------------------------------------------------
+# 7. Install Ollama
+# ------------------------------------------------------------------
+Write-Info "Checking Ollama..."
+$ollamaInstalled = $false
+try {
+    $null = ollama --version 2>&1
+    Write-Ok "Ollama already installed"
+    $ollamaInstalled = $true
+} catch {
+    Write-Info "Installing Ollama..."
     try {
-        winget install --id Ollama.Ollama --silent --accept-package-agreements --accept-source-agreements
+        winget install Ollama.Ollama --silent --accept-package-agreements --accept-source-agreements
         Write-Ok "Ollama installed via winget"
+        $ollamaInstalled = $true
     } catch {
-        Write-Warn "winget install failed. Download manually from https://ollama.com/download"
+        Write-Warn "winget install failed. Download Ollama manually from: https://ollama.com/download/windows"
+        Write-Warn "After installing, re-run this script or run: ollama pull llama3.1:8b"
     }
 }
 
-# ── 7. Pull Ollama models ─────────────────────────────────────────────────────
-Write-Step 7 "Pulling Ollama models (this may take a while)..."
-if (Get-Command ollama -ErrorAction SilentlyContinue) {
-    Write-Host "  Pulling llama3.1:8b..." -ForegroundColor DarkGray
+# ------------------------------------------------------------------
+# 8. Pull Ollama models
+# ------------------------------------------------------------------
+if ($ollamaInstalled) {
+    Write-Info "Pulling Ollama models (this takes 10-20 minutes on first run)..."
+    Write-Info "Pulling llama3.1:8b (4.7GB)..."
     ollama pull llama3.1:8b
-    Write-Host "  Pulling nomic-embed-text..." -ForegroundColor DarkGray
+    Write-Info "Pulling nomic-embed-text (274MB)..."
     ollama pull nomic-embed-text
-    Write-Ok "Models ready"
+    Write-Ok "Ollama models ready"
 } else {
-    Write-Warn "Ollama not found in PATH. Pull models manually after install:"
-    Write-Warn "  ollama pull llama3.1:8b && ollama pull nomic-embed-text"
+    Write-Warn "Skipping model pull - install Ollama first then run: ollama pull llama3.1:8b && ollama pull nomic-embed-text"
 }
 
-# ── 8. Start Tower stack ──────────────────────────────────────────────────────
-Write-Step 8 "Starting Tower stack..."
-docker compose -f docker-compose.tower.yml --env-file .env.tower up -d
-Write-Ok "Tower stack started"
+# ------------------------------------------------------------------
+# 9. Build and start Tower services
+# ------------------------------------------------------------------
+Write-Info "Building Tower Docker images..."
+docker compose -f docker-compose.tower.yml --env-file .env.tower build
+if ($LASTEXITCODE -ne 0) { Write-Fail "Docker build failed" }
 
-# ── 9. Register Scheduled Task ────────────────────────────────────────────────
-Write-Step 9 "Registering Windows Scheduled Task (auto-start on login)..."
-$taskName = "StockIntelligencePiTower"
-$action = New-ScheduledTaskAction `
-    -Execute "docker" `
-    -Argument "compose -f `"$InstallDir\docker-compose.tower.yml`" --env-file `"$InstallDir\.env.tower`" up -d" `
-    -WorkingDirectory $InstallDir
-$trigger = New-ScheduledTaskTrigger -AtLogOn
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 0) -RestartCount 3
+Write-Info "Starting Tower services..."
+docker compose -f docker-compose.tower.yml --env-file .env.tower up -d
+if ($LASTEXITCODE -ne 0) { Write-Fail "Docker compose up failed" }
+
+# ------------------------------------------------------------------
+# 10. Wait for dashboard
+# ------------------------------------------------------------------
+Write-Info "Waiting for dashboard to start..."
+$ready = $false
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep 3
+    try {
+        $null = Invoke-WebRequest -UseBasicParsing -Uri "http://localhost:8501/_stcore/health" -TimeoutSec 3
+        $ready = $true
+        break
+    } catch {}
+}
+if ($ready) { Write-Ok "Dashboard is ready" } else { Write-Warn "Dashboard not responding yet - check: docker compose -f docker-compose.tower.yml logs dashboard" }
+
+# ------------------------------------------------------------------
+# 11. Register Windows Scheduled Task (auto-start on boot)
+# ------------------------------------------------------------------
+Write-Info "Registering auto-start Scheduled Task..."
 try {
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger `
-        -Settings $settings -RunLevel Highest -Force | Out-Null
-    Write-Ok "Scheduled Task '$taskName' registered"
+    $action   = New-ScheduledTaskAction -Execute "docker" -Argument "compose -f `"$RepoRoot\docker-compose.tower.yml`" --env-file `"$RepoRoot\.env.tower`" up -d"
+    $trigger  = New-ScheduledTaskTrigger -AtStartup
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 2)
+    Register-ScheduledTask -TaskName "StockIntelligenceTower" -Action $action -Trigger $trigger -Settings $settings -RunLevel Highest -Force | Out-Null
+    Write-Ok "Scheduled Task registered (auto-starts on boot)"
 } catch {
     Write-Warn "Could not register Scheduled Task: $_"
 }
 
-# ── 10. Open browser ──────────────────────────────────────────────────────────
-Write-Step 10 "Opening dashboard..."
-Start-Sleep -Seconds 5
-try {
-    Start-Process "http://localhost:8501"
-    Write-Ok "Browser opened to http://localhost:8501"
-} catch {
-    Write-Warn "Could not open browser. Navigate to http://localhost:8501 manually."
-}
+# ------------------------------------------------------------------
+# 12. Done
+# ------------------------------------------------------------------
+Write-Host ""
+Write-Host "============================================================" -ForegroundColor Green
+Write-Host "  Tower setup complete!" -ForegroundColor Green
+Write-Host "============================================================" -ForegroundColor Green
+Write-Host "  Dashboard : http://localhost:8501" -ForegroundColor Cyan
+Write-Host "  Pi API    : http://${PiIp}:8000/api/health" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "  Useful commands:" -ForegroundColor White
+Write-Host "    docker compose -f docker-compose.tower.yml logs -f"
+Write-Host "    docker compose -f docker-compose.tower.yml ps"
+Write-Host "    docker compose -f docker-compose.tower.yml down"
+Write-Host "    docker compose -f docker-compose.tower.yml up -d"
+Write-Host ""
 
-# ── Summary ───────────────────────────────────────────────────────────────────
-Write-Host "`n╔══════════════════════════════════════════════════════════╗" -ForegroundColor Green
-Write-Host "║      Tower Setup Complete!                               ║" -ForegroundColor Green
-Write-Host "╚══════════════════════════════════════════════════════════╝" -ForegroundColor Green
-Write-Host ""
-Write-Host "  Dashboard:   http://localhost:8501" -ForegroundColor Cyan
-Write-Host "  Pi API:      http://${PiIp}:8000"  -ForegroundColor Cyan
-Write-Host "  Pi DB:       ${PiIp}:5432"          -ForegroundColor Cyan
-Write-Host ""
-Write-Host "  Manage:  docker compose -f docker-compose.tower.yml --env-file .env.tower logs -f" -ForegroundColor DarkGray
-Write-Host "  Stop:    docker compose -f docker-compose.tower.yml --env-file .env.tower down"    -ForegroundColor DarkGray
-Write-Host ""
+if ($ready) {
+    Start-Process "http://localhost:8501"
+}
